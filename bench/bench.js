@@ -15,9 +15,7 @@ const legacy = require("../test/legacy/bioseq-0.1.5.cjs");
 // cawlign (veg/cawlign) cross-benchmark. Not a dependency; skipped unless a built
 // binary is found at $CAWLIGN or in a default location. Writes the bench scoring to
 // a temp file so cawlign and bioseq use identical parameters.
-const CAWLIGN_CANDIDATES = [process.env.CAWLIGN, "/tmp/bealign-work/cawlign/build/cawlign", "cawlign"].filter(
-  Boolean,
-);
+const CAWLIGN_CANDIDATES = [process.env.CAWLIGN, "/tmp/bealign-work/cawlign/build/cawlign", "cawlign"].filter(Boolean);
 const CAWLIGN = CAWLIGN_CANDIDATES.find((p) => (p.includes("/") ? existsSync(p) : true));
 const SCORE_FILE = join(tmpdir(), `bioseq-bench-${process.pid}.scoring`);
 writeFileSync(
@@ -143,8 +141,16 @@ bench
       }),
     FAST,
   )
-  .add("bealign local, 1kb", () => bioseq.bealign(dna[1000].ref, dna[1000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP }), FAST)
-  .add("bealign local, 5kb", () => bioseq.bealign(dna[5000].ref, dna[5000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP }), SLOW)
+  .add(
+    "bealign local, 1kb",
+    () => bioseq.bealign(dna[1000].ref, dna[1000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP }),
+    FAST,
+  )
+  .add(
+    "bealign local, 5kb",
+    () => bioseq.bealign(dna[5000].ref, dna[5000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP }),
+    SLOW,
+  )
   .add(
     "bealign local scoreOnly, 5kb",
     () => bioseq.bealign(dna[5000].ref, dna[5000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP, scoreOnly: true }),
@@ -157,17 +163,26 @@ bench
   )
   .add(
     "cawlign local, 1kb",
-    () => execFileSync(CAWLIGN, ["-r", refFile(1000), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(1000)], { encoding: "utf8" }),
+    () =>
+      execFileSync(CAWLIGN, ["-r", refFile(1000), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(1000)], {
+        encoding: "utf8",
+      }),
     SLOW,
   )
   .add(
     "cawlign local, 5kb",
-    () => execFileSync(CAWLIGN, ["-r", refFile(5000), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(5000)], { encoding: "utf8" }),
+    () =>
+      execFileSync(CAWLIGN, ["-r", refFile(5000), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(5000)], {
+        encoding: "utf8",
+      }),
     SLOW,
   )
   .add(
     "cawlign local, 10kb",
-    () => execFileSync(CAWLIGN, ["-r", refFile(10000), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(10000)], { encoding: "utf8" }),
+    () =>
+      execFileSync(CAWLIGN, ["-r", refFile(10000), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(10000)], {
+        encoding: "utf8",
+      }),
     SLOW,
   );
 

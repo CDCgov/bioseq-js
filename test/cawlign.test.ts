@@ -8,11 +8,9 @@ import { bealign, cigar2gaps } from "../src/index";
 // Cross-check bealign against the real cawlign (veg/cawlign), the C++ mapper that
 // consumes BioExt's bealign. cawlign is not a dependency; the test is skipped unless
 // a built binary is found at $CAWLIGN or in one of the default locations.
-const CANDIDATES = [
-  process.env.CAWLIGN,
-  "/tmp/bealign-work/cawlign/build/cawlign",
-  "cawlign",
-].filter(Boolean) as string[];
+const CANDIDATES = [process.env.CAWLIGN, "/tmp/bealign-work/cawlign/build/cawlign", "cawlign"].filter(
+  Boolean,
+) as string[];
 const CAWLIGN = CANDIDATES.find((p) => (p.includes("/") ? existsSync(p) : true)) ?? CANDIDATES[0];
 
 function cawlignAvailable(): boolean {
@@ -50,7 +48,10 @@ function scoreAligned(refRow: string, qryRow: string): number {
 
 function makeDna(n: number, seed: number): string {
   let s = seed;
-  const rnd = () => ((s = (s * 1664525 + 1013904223) % 4294967296), s / 4294967296);
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
   let out = "";
   for (let i = 0; i < n; i++) out += "ACGT"[Math.floor(rnd() * 4)];
   return out;
@@ -58,7 +59,10 @@ function makeDna(n: number, seed: number): string {
 
 function mutate(ref: string, seed: number): string {
   let s = seed;
-  const rnd = () => ((s = (s * 1664525 + 1013904223) % 4294967296), s / 4294967296);
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
   let out = "";
   for (const ch of ref) out += rnd() < 0.05 ? "ACGT"[Math.floor(rnd() * 4)] : ch;
   return out;
