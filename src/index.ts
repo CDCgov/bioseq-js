@@ -6,6 +6,7 @@ import {
   genScoreMatrix,
   type ScoreMatrix,
 } from "./align";
+// biome-ignore lint/correctness/noUnusedImports: AlphabetTable is re-exported below
 import { type AlphabetTable, encode, nt5 } from "./alphabet";
 import { bealign } from "./bealign";
 

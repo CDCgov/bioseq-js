@@ -119,7 +119,12 @@ export function bealign(
   // Band width: only cells within this distance of the main diagonal are computed.
   // Automatically widened to at least |reference.length - query.length|, as in `align`.
   const lenDiff = tlen > qlen ? tlen - qlen : qlen - tlen;
-  const w = options.band == null || options.band < 0 ? tlen + qlen : Math.floor(options.band) < lenDiff ? lenDiff : Math.floor(options.band);
+  const w =
+    options.band == null || options.band < 0
+      ? tlen + qlen
+      : Math.floor(options.band) < lenDiff
+        ? lenDiff
+        : Math.floor(options.band);
 
   // DP with affine gap matrices, plus homopolymer detection for the miscall penalty.
   // H[i][j] score, D[i][j] best score ending in a deletion run, I[i][j] insertion run.
