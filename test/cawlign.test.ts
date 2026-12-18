@@ -25,8 +25,8 @@ function cawlignAvailable(): boolean {
 }
 
 // Scoring shared with bench/bench.js: match +2, mismatch -3, affine gap open 5 / extend 2.
-const MATRIX = [2, -3];
-const GAP = [5, 2];
+const MATRIX: [number, number] = [2, -3];
+const GAP: [number, number] = [5, 2];
 
 /** Score an aligned pair (rows may contain gaps) with the bench scoring. */
 function scoreAligned(refRow: string, qryRow: string): number {
@@ -75,7 +75,7 @@ writeFileSync(
   `[ALPHABET]\nalphabet = ACGT\n\n[MATRIX]\ncost = 2,-3,-3,-3,0,-3,2,-3,-3,0,-3,-3,2,-3,0,-3,-3,-3,2,0,0,0,0,0,1\n\n[PARAMETERS]\nopen_deletion = 5.\nextend_deletion = 2.\nopen_insertion = 5.\nextend_insertion = 2.\n`,
 );
 
-const skip = cawlignAvailable() ? false : "cawlign binary not found (set CAWLIGN or build veg/cawlign)";
+const skip = cawlignAvailable() ? false : true;
 
 describe("bealign vs cawlign", { skip }, () => {
   for (const n of [1000, 5000, 10000]) {
