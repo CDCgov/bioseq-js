@@ -115,6 +115,18 @@ bench
         gap: [10, 1],
       }),
     FAST,
+  )
+  .add("bealign local, 1kb", () => bioseq.bealign(dna[1000].ref, dna[1000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP }), FAST)
+  .add("bealign local, 5kb", () => bioseq.bealign(dna[5000].ref, dna[5000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP }), SLOW)
+  .add(
+    "bealign local scoreOnly, 5kb",
+    () => bioseq.bealign(dna[5000].ref, dna[5000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP, scoreOnly: true }),
+    SLOW,
+  )
+  .add(
+    "bealign global, 10kb",
+    () => bioseq.bealign(dna[10000].ref, dna[10000].qry, { mode: "global", matrix: DNA_MATRIX, gap: DNA_GAP }),
+    SLOW,
   );
 
 console.log(`bioseq benchmarks (seed ${SEED}, Node ${process.version})`);
