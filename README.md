@@ -239,7 +239,7 @@ homopolymer (miscall) penalty, local by default. Returns the same shape as
 `align`, or `null` for a local alignment with nothing positive.
 
 ```javascript
-bealign(reference, query, { mode, matrix, gap, miscall, table, scoreOnly });
+bealign(reference, query, { mode, matrix, gap, miscall, band, table, scoreOnly });
 ```
 
 | Option    | Default | Description |
@@ -248,6 +248,7 @@ bealign(reference, query, { mode, matrix, gap, miscall, table, scoreOnly });
 | `matrix`  | `[1, -1]` | `[match, mismatch]` scores, or a full square substitution matrix (e.g. `HIV_BETWEEN_F`). |
 | `gap`     | bealign's | Affine `[open, extend]`; defaults are derived from the matrix range, as in bealign. |
 | `miscall` | `3 * range` | Extra penalty per residue inserted into or deleted from a homopolymer (a run of three or more identical residues). |
+| `band`    | unbanded | Maximum diagonal distance from the main diagonal; limits the DP to a band of width `2 * band + 1`. |
 | `table`   | `nt5`   | Encoding table; must match `matrix`. |
 | `scoreOnly` | `false` | Return only `score`, `refEnd`, `queryEnd`. |
 

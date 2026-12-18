@@ -21,11 +21,18 @@ import { type Alignment, type AlignOptions, genScoreMatrix, type ScoreMatrix } f
 import { type AlphabetTable, alphabetSize, encode, nt5 } from "./alphabet";
 
 // Module-level scratch buffers for the DP matrices, reused across calls and
-// grown on demand, mirroring bealign's cached buffers.
-let scratch: Float64Array | null = null;
+// grown on demand, mirroring bealign's cached buffers. `scratchInt` tracks
+// whether the buffer is the integer (Int32Array) or floating (Float64Array) variant.
+let scratch: Int32Array | Float64Array | null = null;
+let scratchInt = false;
 
 /** bealign-specific options, merged into the shared options object. */
 export interface BeAlignOptions extends AlignOptions {
+  /**
+   * Band width: only cells within this distance of the main diagonal are computed.
+   * Automatically widened to at least |reference.length - query.length|. Default: unbanded.
+   */
+  band?: number;
   /**
    * Extra penalty paid by each residue inserted into or deleted from a homopolymer
    * (a run of three or more identical residues). Default `3 * max(|min|, |max|)` of
@@ -106,19 +113,31 @@ export function bealign(
         : Math.abs(options.gap[1]);
   const miscall = options.miscall ?? 3 * scoreWeight;
 
-  // Module-level scratch buffers, reused across calls and grown on demand.
-  // (Declared at module scope; see `scratch` below.)
+  // Band width: only cells within this distance of the main diagonal are computed.
+  // Automatically widened to at least |reference.length - query.length|, as in `align`.
+  const lenDiff = tlen > qlen ? tlen - qlen : qlen - tlen;
+  const w = options.band == null || options.band < 0 ? tlen + qlen : Math.floor(options.band) < lenDiff ? lenDiff : Math.floor(options.band);
 
   // DP with affine gap matrices, plus homopolymer detection for the miscall penalty.
   // H[i][j] score, D[i][j] best score ending in a deletion run, I[i][j] insertion run.
   // The three matrices are reused across calls (grown on demand) to avoid
   // reallocating on every alignment, mirroring bealign's cached buffers.
+  // Int32 when every score is an integer (the common case) to halve memory
+  // bandwidth; Float64 otherwise.
   const W = qlen + 1;
   const size = (tlen + 1) * W;
-  if (scratch === null || scratch.length < 3 * size) scratch = new Float64Array(3 * size);
-  const H = scratch.subarray(0, size);
-  const D = scratch.subarray(size, 2 * size);
-  const I = scratch.subarray(2 * size, 3 * size);
+  const integerScores =
+    Number.isInteger(openGap) &&
+    Number.isInteger(extendGap) &&
+    Number.isInteger(miscall) &&
+    matrix.every((row) => row.every((v) => Number.isInteger(v)));
+  if (scratch === null || scratch.length < 3 * size || scratchInt !== integerScores) {
+    scratch = integerScores ? new Int32Array(3 * size) : new Float64Array(3 * size);
+    scratchInt = integerScores;
+  }
+  const H = (integerScores ? scratch : (scratch as Float64Array)).subarray(0, size);
+  const D = (integerScores ? scratch : (scratch as Float64Array)).subarray(size, 2 * size);
+  const I = (integerScores ? scratch : (scratch as Float64Array)).subarray(2 * size, 3 * size);
 
   // A residue at index k is inside a homopolymer if the two residues before it are
   // identical to it (runs of three or more).
@@ -131,7 +150,9 @@ export function bealign(
 
   for (let i = 0; i < tlen; i++) {
     const ti = t[i];
-    for (let j = 0; j < qlen; j++) {
+    const beg = i > w ? i - w : 0;
+    const end = i + w + 1 < qlen ? i + w + 1 : qlen;
+    for (let j = beg; j < end; j++) {
       const cur = (i + 1) * W + j + 1;
       const up = i * W + j + 1; // cell (i, j+1)
       const left = (i + 1) * W + j; // cell (i+1, j)
