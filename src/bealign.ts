@@ -20,6 +20,9 @@
 import { type Alignment, type AlignOptions, genScoreMatrix, type ScoreMatrix } from "./align";
 import { type AlphabetTable, alphabetSize, encode, nt5 } from "./alphabet";
 
+// Sentinel for out-of-band predecessors, so a path cannot teleport into the band.
+const NEG_INF = -(1 << 29);
+
 // Module-level scratch buffers for the DP matrices, reused across calls and
 // grown on demand, mirroring bealign's cached buffers. `scratchInt` tracks
 // whether the buffer is the integer (Int32Array) or floating (Float64Array) variant.
@@ -150,23 +153,29 @@ export function bealign(
 
   for (let i = 0; i < tlen; i++) {
     const ti = t[i];
+    // Cells with j - i in [-w, w]: j from i - w to i + w inclusive.
     const beg = i > w ? i - w : 0;
-    const end = i + w + 1 < qlen ? i + w + 1 : qlen;
+    const end = i + w < qlen ? i + w + 1 : qlen;
     for (let j = beg; j < end; j++) {
       const cur = (i + 1) * W + j + 1;
       const up = i * W + j + 1; // cell (i, j+1)
       const left = (i + 1) * W + j; // cell (i+1, j)
       const upLeft = i * W + j; // cell (i, j)
+      // Out-of-band predecessors are -inf, so a path cannot teleport into the
+      // band from a cell that was never computed. (i, j+1) is in-band iff
+      // j + 1 <= i + w; (i+1, j) and (i, j) are in-band iff j >= i - w.
+      const upIn = j + 1 <= i + w;
+      const leftIn = j >= i - w;
       // deletion: consume reference residue i, not query
-      let d = H[up] - openGap;
-      const dRun = D[up] - extendGap;
+      let d = upIn ? H[up] - openGap : NEG_INF;
+      const dRun = upIn ? D[up] - extendGap : NEG_INF;
       if (dRun > d) d = dRun;
       // insertion: consume query residue j, not reference
-      let ins = H[left] - openGap;
-      const iRun = I[left] - extendGap;
+      let ins = leftIn ? H[left] - openGap : NEG_INF;
+      const iRun = leftIn ? I[left] - extendGap : NEG_INF;
       if (iRun > ins) ins = iRun;
       // match / mismatch
-      const m = H[upLeft] + matrix[ti][q[j]];
+      const m = upIn && leftIn ? H[upLeft] + matrix[ti][q[j]] : NEG_INF;
 
       let score = m;
       if (d > score) score = d;

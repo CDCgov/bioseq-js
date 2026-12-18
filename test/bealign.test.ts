@@ -41,4 +41,23 @@ describe("bealign", () => {
   it("rejects unsupported modes", () => {
     expect(() => bealign("ACGT", "ACGT", { mode: "semiglobal" as never })).toThrow(/local and global/);
   });
+
+  it("band does not change the score when the alignment fits in the band", () => {
+    const ref = "ACGTACGTACGT";
+    const q = "ACGACGTACGT"; // one deletion near the start
+    const full = bealign(ref, q, { gap: [0, 0] })!;
+    const banded = bealign(ref, q, { gap: [0, 0], band: 10 })!;
+    expect(banded.score).toBe(full.score);
+    expect(cigar2str(banded.CIGAR)).toBe(cigar2str(full.CIGAR));
+  });
+
+  it("band clamps the score when the alignment leaves the band", () => {
+    // The best alignment needs an off-diagonal cell, so band 0 clamps it.
+    const ref = "ACGTACGTAC";
+    const q = "TACGTACGTAC";
+    const full = bealign(ref, q, { mode: "global", gap: [0, 0] })!;
+    const banded = bealign(ref, q, { mode: "global", gap: [0, 0], band: 0 })!;
+    expect(full.score).toBe(11);
+    expect(banded.score).toBe(8);
+  });
 });
