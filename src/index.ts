@@ -7,6 +7,7 @@ import {
   type ScoreMatrix,
 } from "./align";
 import { type AlphabetTable, encode, nt5 } from "./alphabet";
+import { bealign } from "./bealign";
 
 export {
   type AlignMode,
@@ -29,6 +30,7 @@ export {
   nt5,
   reverseComplement,
 } from "./alphabet";
+export { type BeAlignOptions, bealign } from "./bealign";
 export {
   type AlignmentStats,
   alignmentStats,
