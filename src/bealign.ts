@@ -20,6 +20,10 @@
 import { type Alignment, type AlignOptions, genScoreMatrix, type ScoreMatrix } from "./align";
 import { type AlphabetTable, alphabetSize, encode, nt5 } from "./alphabet";
 
+// Module-level scratch buffers for the DP matrices, reused across calls and
+// grown on demand, mirroring bealign's cached buffers.
+let scratch: Float64Array | null = null;
+
 /** bealign-specific options, merged into the shared options object. */
 export interface BeAlignOptions extends AlignOptions {
   /**
@@ -102,12 +106,19 @@ export function bealign(
         : Math.abs(options.gap[1]);
   const miscall = options.miscall ?? 3 * scoreWeight;
 
+  // Module-level scratch buffers, reused across calls and grown on demand.
+  // (Declared at module scope; see `scratch` below.)
+
   // DP with affine gap matrices, plus homopolymer detection for the miscall penalty.
   // H[i][j] score, D[i][j] best score ending in a deletion run, I[i][j] insertion run.
+  // The three matrices are reused across calls (grown on demand) to avoid
+  // reallocating on every alignment, mirroring bealign's cached buffers.
   const W = qlen + 1;
-  const H = new Float64Array((tlen + 1) * W);
-  const D = new Float64Array((tlen + 1) * W);
-  const I = new Float64Array((tlen + 1) * W);
+  const size = (tlen + 1) * W;
+  if (scratch === null || scratch.length < 3 * size) scratch = new Float64Array(3 * size);
+  const H = scratch.subarray(0, size);
+  const D = scratch.subarray(size, 2 * size);
+  const I = scratch.subarray(2 * size, 3 * size);
 
   // A residue at index k is inside a homopolymer if the two residues before it are
   // identical to it (runs of three or more).
