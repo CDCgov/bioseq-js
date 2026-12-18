@@ -82,6 +82,43 @@ declare function alignWith(reference: Seq$1, query: Seq$1, options: AlignOptions
 }): AlignmentScore | null;
 declare function alignWith(reference: Seq$1, query: Seq$1, options?: AlignOptions): Alignment | null;
 
+/** bealign-specific options, merged into the shared options object. */
+interface BeAlignOptions extends AlignOptions {
+    /**
+     * Band width: only cells within this distance of the main diagonal are computed.
+     * Automatically widened to at least |reference.length - query.length|. Default: unbanded.
+     */
+    band?: number;
+    /**
+     * Extra penalty paid by each residue inserted into or deleted from a homopolymer
+     * (a run of three or more identical residues). Default `3 * max(|min|, |max|)` of
+     * the matrix, matching bealign's default `miscall_cost`.
+     */
+    miscall?: number;
+    /**
+     * `"pairwise"` (default) retains insertions relative to the reference, as in
+     * cawlign's `pairwise` output; `"refmap"` drops them, as in cawlign's `refmap`.
+     * This only affects the `fixed` flag handed to `cigar2gaps`; the CIGAR always
+     * contains the insertions.
+     */
+    output?: "pairwise" | "refmap";
+}
+/**
+ * Align `query` to `reference` with bealign's algorithm: affine gaps plus a
+ * homopolymer (miscall) penalty, local by default.
+ *
+ * Returns the same shape as `align`, or `null` for a local alignment with no
+ * positive-scoring alignment.
+ */
+declare function bealign(reference: string | ArrayLike<number>, query: string | ArrayLike<number>, options?: BeAlignOptions): Alignment | null;
+declare function bealign(reference: string | ArrayLike<number>, query: string | ArrayLike<number>, options: BeAlignOptions & {
+    scoreOnly: true;
+}): {
+    score: number;
+    refEnd: number;
+    queryEnd: number;
+} | null;
+
 /**
  * CIGAR operations, BAM-style: each element is `(length << 4) | op`.
  * Only M, I, D and S are produced by `align`.
@@ -153,5 +190,5 @@ declare function bsg_enc_seq(seq: string, table?: AlphabetTable): number[];
  */
 declare function gen_query_profile(seq: Seq, matrix: readonly [number, number] | ScoreMatrix, table?: AlphabetTable | number | null): number[][] | null;
 
-export { BLOSUM62, CIGAR_OPS, aa24, aac, align, alignWith, alignmentStats, alphabetSize, bsg_enc_seq, cigar2gaps, cigar2str, encode, genScoreMatrix, gen_query_profile, gen_score_matrix, makeAlphabetMap, makeIntArray, nac, nt5, reverseComplement, str2cigar };
-export type { AlignMode, AlignOptions, Alignment, AlignmentScore, AlignmentStats, AlphabetTable, ScoreMatrix };
+export { BLOSUM62, CIGAR_OPS, aa24, aac, align, alignWith, alignmentStats, alphabetSize, bealign, bsg_enc_seq, cigar2gaps, cigar2str, encode, genScoreMatrix, gen_query_profile, gen_score_matrix, makeAlphabetMap, makeIntArray, nac, nt5, reverseComplement, str2cigar };
+export type { AlignMode, AlignOptions, Alignment, AlignmentScore, AlignmentStats, AlphabetTable, BeAlignOptions, ScoreMatrix };

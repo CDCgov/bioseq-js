@@ -28,6 +28,7 @@ __export(src_exports, {
   alignWith: () => alignWith,
   alignmentStats: () => alignmentStats,
   alphabetSize: () => alphabetSize,
+  bealign: () => bealign,
   bsg_enc_seq: () => bsg_enc_seq,
   cigar2gaps: () => cigar2gaps,
   cigar2str: () => cigar2str,
@@ -420,6 +421,127 @@ function alignWith(reference, query, options = {}) {
   return { score, position: refStart, CIGAR: cigar, refStart, refEnd, queryStart, queryEnd };
 }
 
+// src/bealign.ts
+var NEG_INF2 = -(1 << 29);
+var scratch = null;
+var scratchInt = false;
+function bealign(reference, query, options = {}) {
+  const mode = options.mode ?? "local";
+  if (mode !== "local" && mode !== "global")
+    throw new TypeError(`bealign supports modes local and global, got ${mode}`);
+  const isLocal = mode === "local";
+  const scoreOnly = options.scoreOnly === true;
+  const table = options.table ?? nt5;
+  const t = typeof reference === "string" ? encode(reference, table) : reference;
+  const q = typeof query === "string" ? encode(query, table) : query;
+  const tlen = t.length;
+  const qlen = q.length;
+  const matrix = options.matrix === void 0 || options.matrix.length === 2 && typeof options.matrix[0] === "number" ? genScoreMatrix(alphabetSize(table), 1, -1) : options.matrix;
+  const nsym = matrix.length;
+  for (let i2 = 0; i2 < tlen; i2++) if (t[i2] >= nsym) throw new RangeError("Reference symbol outside score matrix");
+  for (let i2 = 0; i2 < qlen; i2++) if (q[i2] >= nsym) throw new RangeError("Query symbol outside score matrix");
+  let minScore = 0;
+  let maxScore = 0;
+  for (let a = 0; a < nsym; a++)
+    for (let b = 0; b < nsym; b++) {
+      if (matrix[a][b] < minScore) minScore = matrix[a][b];
+      if (matrix[a][b] > maxScore) maxScore = matrix[a][b];
+    }
+  const scoreWeight = Math.max(-minScore, maxScore);
+  const openGap = options.gap === void 0 ? 2 * scoreWeight : typeof options.gap === "number" ? Math.abs(options.gap) : Math.abs(options.gap[0]);
+  const extendGap = options.gap === void 0 ? (maxScore + minScore) / (40 / 3) : typeof options.gap === "number" ? 0 : Math.abs(options.gap[1]);
+  const miscall = options.miscall ?? 3 * scoreWeight;
+  const lenDiff = tlen > qlen ? tlen - qlen : qlen - tlen;
+  const w = options.band == null || options.band < 0 ? tlen + qlen : Math.floor(options.band) < lenDiff ? lenDiff : Math.floor(options.band);
+  const W = qlen + 1;
+  const size = (tlen + 1) * W;
+  const integerScores = Number.isInteger(openGap) && Number.isInteger(extendGap) && Number.isInteger(miscall) && matrix.every((row) => row.every((v) => Number.isInteger(v)));
+  if (scratch === null || scratch.length < 3 * size || scratchInt !== integerScores) {
+    scratch = integerScores ? new Int32Array(3 * size) : new Float64Array(3 * size);
+    scratchInt = integerScores;
+  }
+  const H = (integerScores ? scratch : scratch).subarray(0, size);
+  const D = (integerScores ? scratch : scratch).subarray(size, 2 * size);
+  const I = (integerScores ? scratch : scratch).subarray(2 * size, 3 * size);
+  const inHomopolymer = (seq, k) => k >= 2 && seq[k] === seq[k - 1] && seq[k] === seq[k - 2];
+  let best = 0;
+  let bestI = 0;
+  let bestJ = 0;
+  for (let i2 = 0; i2 < tlen; i2++) {
+    const ti = t[i2];
+    const beg = i2 > w ? i2 - w : 0;
+    const end = i2 + w < qlen ? i2 + w + 1 : qlen;
+    for (let j2 = beg; j2 < end; j2++) {
+      const cur = (i2 + 1) * W + j2 + 1;
+      const up = i2 * W + j2 + 1;
+      const left = (i2 + 1) * W + j2;
+      const upLeft = i2 * W + j2;
+      const upIn = j2 + 1 <= i2 + w;
+      const leftIn = j2 >= i2 - w;
+      let d = upIn ? H[up] - openGap : NEG_INF2;
+      const dRun = upIn ? D[up] - extendGap : NEG_INF2;
+      if (dRun > d) d = dRun;
+      let ins = leftIn ? H[left] - openGap : NEG_INF2;
+      const iRun = leftIn ? I[left] - extendGap : NEG_INF2;
+      if (iRun > ins) ins = iRun;
+      const m = upIn && leftIn ? H[upLeft] + matrix[ti][q[j2]] : NEG_INF2;
+      let score2 = m;
+      if (d > score2) score2 = d;
+      if (ins > score2) score2 = ins;
+      if (score2 === d && d > m && inHomopolymer(t, i2)) score2 -= miscall;
+      if (score2 === ins && ins > m && ins >= d && inHomopolymer(q, j2)) score2 -= miscall;
+      H[cur] = score2;
+      D[cur] = d;
+      I[cur] = ins;
+      if (isLocal && score2 > best) {
+        best = score2;
+        bestI = i2;
+        bestJ = j2;
+      }
+    }
+  }
+  const score = isLocal ? best : H[tlen * W + qlen];
+  if (scoreOnly) return { score, refEnd: isLocal ? bestI + 1 : tlen, queryEnd: isLocal ? bestJ + 1 : qlen };
+  if (isLocal && best <= 0) return null;
+  const cigar = [];
+  const push = (op, len) => {
+    const last = cigar.length - 1;
+    if (last < 0 || op !== (cigar[last] & 15)) cigar.push(len << 4 | op);
+    else cigar[last] += len << 4;
+  };
+  let i = isLocal ? bestI : tlen - 1;
+  let j = isLocal ? bestJ : qlen - 1;
+  while (i >= 0 && j >= 0) {
+    const cur = (i + 1) * W + j + 1;
+    const d = D[cur];
+    const ins = I[cur];
+    const m = H[i * W + j] + matrix[t[i]][q[j]];
+    if (d >= ins && d >= m) {
+      push(2, 1);
+      i--;
+    } else if (ins >= m) {
+      push(1, 1);
+      j--;
+    } else {
+      push(0, 1);
+      i--;
+      j--;
+    }
+  }
+  cigar.reverse();
+  const refStart = isLocal ? i + 1 : 0;
+  const queryStart = isLocal ? j + 1 : 0;
+  return {
+    score,
+    position: refStart,
+    CIGAR: cigar,
+    refStart,
+    refEnd: isLocal ? bestI + 1 : tlen,
+    queryStart,
+    queryEnd: isLocal ? bestJ + 1 : qlen
+  };
+}
+
 // src/matrices.ts
 var BLOSUM62 = [
   [4, -1, -2, -2, 0, -1, -1, 0, -2, -1, -1, -1, -1, -2, -1, 1, 0, -3, -2, 0, -2, -1, 0, -4],
@@ -509,6 +631,7 @@ function gen_query_profile(seq, matrix, table) {
   alignWith,
   alignmentStats,
   alphabetSize,
+  bealign,
   bsg_enc_seq,
   cigar2gaps,
   cigar2str,
