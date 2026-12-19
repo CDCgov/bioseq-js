@@ -1,12 +1,29 @@
 // Benchmarks for bioseq: new implementation (dist/index.js) vs the legacy 0.1.5 build.
 // Run with: npm run bench   (requires `npm run build` first so dist/ is current)
 
+import { execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Bench } from "tinybench";
 import * as bioseq from "../dist/index.js";
 
 const require = createRequire(import.meta.url);
 const legacy = require("../test/legacy/bioseq-0.1.5.cjs");
+
+// cawlign (veg/cawlign) cross-benchmark. Not a dependency; skipped unless a built
+// binary is found at $CAWLIGN or in a default location. Writes the bench scoring to
+// a temp file so cawlign and bioseq use identical parameters.
+const CAWLIGN_CANDIDATES = [process.env.CAWLIGN, "/tmp/bealign-work/cawlign/build/cawlign", "cawlign"].filter(Boolean);
+const CAWLIGN = CAWLIGN_CANDIDATES.find((p) => (p.includes("/") ? existsSync(p) : true));
+const SCORE_FILE = join(tmpdir(), `bioseq-bench-${process.pid}.scoring`);
+writeFileSync(
+  SCORE_FILE,
+  `[ALPHABET]\nalphabet = ACGT\n\n[MATRIX]\ncost = 2,-3,-3,-3,0,-3,2,-3,-3,0,-3,-3,2,-3,0,-3,-3,-3,2,0,0,0,0,0,1\n\n[PARAMETERS]\nopen_deletion = 5.\nextend_deletion = 2.\nopen_insertion = 5.\nextend_insertion = 2.\n`,
+);
+const refFile = (n) => join(tmpdir(), `bioseq-bench-ref-${n}.fa`);
+const qryFile = (n) => join(tmpdir(), `bioseq-bench-qry-${n}.fa`);
 
 const SEED = 20260519;
 const DNA = "ACGT";
@@ -57,6 +74,14 @@ for (const len of [1000, 5000, 10000]) {
 }
 const protRef = randomSeq(rand, 500, AMINO);
 const prot = { ref: protRef, qry: mutate(rand, protRef, 0.05, AMINO) };
+
+// Write cawlign input files once, so the cawlign benchmarks reuse them.
+if (CAWLIGN) {
+  for (const len of [1000, 5000, 10000]) {
+    writeFileSync(refFile(len), `>ref\n${dna[len].ref}\n`);
+    writeFileSync(qryFile(len), `>qry\n${dna[len].qry}\n`);
+  }
+}
 
 // Scoring shared across DNA cases: match +2, mismatch -3, affine gap open 5 / extend 2.
 const DNA_MATRIX = [2, -3];
@@ -115,6 +140,50 @@ bench
         gap: [10, 1],
       }),
     FAST,
+  )
+  .add(
+    "bealign local, 1kb",
+    () => bioseq.bealign(dna[1000].ref, dna[1000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP }),
+    FAST,
+  )
+  .add(
+    "bealign local, 5kb",
+    () => bioseq.bealign(dna[5000].ref, dna[5000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP }),
+    SLOW,
+  )
+  .add(
+    "bealign local scoreOnly, 5kb",
+    () => bioseq.bealign(dna[5000].ref, dna[5000].qry, { matrix: DNA_MATRIX, gap: DNA_GAP, scoreOnly: true }),
+    SLOW,
+  )
+  .add(
+    "bealign global, 10kb",
+    () => bioseq.bealign(dna[10000].ref, dna[10000].qry, { mode: "global", matrix: DNA_MATRIX, gap: DNA_GAP }),
+    SLOW,
+  )
+  .add(
+    "cawlign local, 1kb",
+    () =>
+      execFileSync(CAWLIGN, ["-r", refFile(1000), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(1000)], {
+        encoding: "utf8",
+      }),
+    SLOW,
+  )
+  .add(
+    "cawlign local, 5kb",
+    () =>
+      execFileSync(CAWLIGN, ["-r", refFile(5000), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(5000)], {
+        encoding: "utf8",
+      }),
+    SLOW,
+  )
+  .add(
+    "cawlign local, 10kb",
+    () =>
+      execFileSync(CAWLIGN, ["-r", refFile(10000), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(10000)], {
+        encoding: "utf8",
+      }),
+    SLOW,
   );
 
 console.log(`bioseq benchmarks (seed ${SEED}, Node ${process.version})`);

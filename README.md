@@ -232,6 +232,43 @@ of a nucleotide string (IUPAC codes aware, case preserved).
 reverseComplement("ATGCN"); // "NGCAT"
 ```
 
+#### `bealign(reference, query, options?)`
+
+Aligns `query` to `reference` with bealign's algorithm: affine gaps plus a
+homopolymer (miscall) penalty, local by default. Returns the same shape as
+`align`, or `null` for a local alignment with nothing positive.
+
+```javascript
+bealign(reference, query, { mode, matrix, gap, miscall, band, table, scoreOnly });
+```
+
+| Option    | Default | Description |
+| --------- | ------- | ----------- |
+| `mode`    | `"local"` | `"local"` or `"global"`. |
+| `matrix`  | `[1, -1]` | `[match, mismatch]` scores, or a full square substitution matrix (e.g. `HIV_BETWEEN_F`). |
+| `gap`     | bealign's | Affine `[open, extend]`; defaults are derived from the matrix range, as in bealign. |
+| `miscall` | `3 * range` | Extra penalty per residue inserted into or deleted from a homopolymer (a run of three or more identical residues). |
+| `band`    | unbanded | Maximum diagonal distance from the main diagonal; limits the DP to a band of width `2 * band + 1`. |
+| `table`   | `nt5`   | Encoding table; must match `matrix`. |
+| `scoreOnly` | `false` | Return only `score`, `refEnd`, `queryEnd`. |
+
+**What bealign is.** bealign is the aligner from [BioExt](https://github.com/veg/BioExt)
+(veg), the mapper behind [cawlign](https://github.com/veg/cawlign) and HIV-TRACE's
+alignment stage. It was designed to map HIV-1 reads to references while accounting
+for homopolymer errors (PMID 21632754): instead of forcing mismatches through a
+homopolymer run, it lets a single gap slip through and charges a *miscall* penalty
+for it. It is reimplemented here from the published algorithm rather than ported
+code, because BioExt is GPL-3.0 and bioseq-js is Apache-2.0.
+
+Output is in reference coordinates with insertions retained (cawlign's `pairwise`
+semantics); pass `fixed: true` to `cigar2gaps` to drop insertions (`refmap`).
+
+```javascript
+import { bealign, cigar2str } from "bioseq";
+const aln = bealign("AAATTT", "AAT", { gap: [0, 0] });
+console.log(cigar2str(aln.CIGAR)); // "2M1D1M"
+```
+
 #### Deprecated
 
 These 0.1.x helpers are still exported but will be removed in a future
