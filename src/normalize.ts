@@ -3,7 +3,7 @@
 // resolve and validate its options before the DP loop runs.
 
 import { type AlignMode, type AlignOptions, genScoreMatrix, type ScoreMatrix } from "./align";
-import { type AlphabetTable, alphabetSize, aa24, encode, nac, nt5 } from "./alphabet";
+import { type AlphabetTable, aa24, alphabetSize, encode, nac, nt5 } from "./alphabet";
 import { BLOSUM62 } from "./matrices";
 
 /** A sequence as given: a string, or already-encoded symbol codes. */

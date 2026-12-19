@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { align, aa24, BLOSUM45, BLOSUM62, BLOSUM80, matrices, PAM250 } from "../src/index";
+import { aa24, align, BLOSUM45, BLOSUM62, BLOSUM80, matrices, PAM250 } from "../src/index";
 
 const ORDER = "ARNDCQEGHILKMFPSTWYVBZX*";
 

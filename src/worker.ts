@@ -1,6 +1,6 @@
 // Web Worker pool for parallel alignments. Solves CDCgov/bioseq-js#12.
 
-import { type AlignOptions, type Alignment, type AlignmentScore } from "./align";
+import type { Alignment, AlignmentScore, AlignOptions } from "./align";
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
 export type Seq = string | ArrayLike<number>;

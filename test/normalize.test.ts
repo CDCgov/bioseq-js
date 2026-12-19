@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { absPair, checkCodes, isPair, normalizeAlign, resolveBand, resolveMatrix } from "../src/normalize";
 import { aa24, nac, nt5 } from "../src/alphabet";
+import { absPair, checkCodes, isPair, normalizeAlign, resolveBand, resolveMatrix } from "../src/normalize";
 
 describe("normalizeAlign options", () => {
   it("absPair resolves gaps", () => {

@@ -33,7 +33,10 @@ export function packedStore(tlen: number, bw: number, bandStart: (i: number) => 
  * A full-matrix store: three Int32Arrays (H, E, F) of shape (tlen+1) x (qlen+1).
  * This is the layout `bealign` uses today.
  */
-export function matrixStore(tlen: number, qlen: number): TracebackStore & { H: Int32Array; E: Int32Array; F: Int32Array } {
+export function matrixStore(
+  tlen: number,
+  qlen: number,
+): TracebackStore & { H: Int32Array; E: Int32Array; F: Int32Array } {
   const W = qlen + 1;
   const H = new Int32Array((tlen + 1) * W);
   const E = new Int32Array((tlen + 1) * W);

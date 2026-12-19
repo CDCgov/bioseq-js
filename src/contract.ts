@@ -2,8 +2,7 @@
 // satisfies, so new algorithms or `mode` values can plug in without
 // hand-editing dispatch. Internal: not part of the public API.
 
-import type { Alignment, AlignmentScore } from "./align";
-import type { AlignOptions } from "./align";
+import type { Alignment, AlignmentScore, AlignOptions } from "./align";
 
 /**
  * The shape every aligner function must have: given a reference, a query and

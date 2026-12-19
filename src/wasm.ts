@@ -1,6 +1,6 @@
 // WASM SIMD kernel stub for the DP loop. Solves CDCgov/bioseq-js#10.
 
-import { type AlignOptions, type Alignment, type AlignmentScore, alignWith } from "./align";
+import { type Alignment, type AlignmentScore, type AlignOptions, alignWith } from "./align";
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
 export type Seq = string | ArrayLike<number>;
@@ -40,7 +40,7 @@ export interface WasmBackendOptions {
  * would load the WASM module and call into it.
  */
 export function createWasmBackend(options?: WasmBackendOptions): WasmBackend {
-  const simd = options?.simd !== false;
+  const _simd = options?.simd !== false;
   return {
     isWasm: false,
     align(reference: Seq, query: Seq, opts?: AlignOptions): Alignment | null {

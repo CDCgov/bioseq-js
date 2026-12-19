@@ -1,8 +1,8 @@
 // k-mer seeding pre-pass: find exact k-mer matches between a query and a
 // reference, then feed those anchors to the aligner. Solves CDCgov/bioseq-js#19.
 
-import { type AlignOptions, type Alignment, type AlignmentScore, alignWith } from "./align";
-import { type AlphabetTable, encode, nt5 } from "./alphabet";
+import { type Alignment, type AlignmentScore, type AlignOptions, alignWith } from "./align";
+import { encode, nt5 } from "./alphabet";
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
 export type Seq = string | ArrayLike<number>;

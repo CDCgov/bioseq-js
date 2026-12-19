@@ -205,8 +205,7 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
   const bw = qlen < 2 * w + 1 ? qlen : 2 * w + 1;
   const linear =
     !isLocal &&
-    (options.traceback === "linear" ||
-      (options.traceback === undefined && tlen * bw > AUTO_LINEAR_TRACEBACK_CELLS));
+    (options.traceback === "linear" || (options.traceback === undefined && tlen * bw > AUTO_LINEAR_TRACEBACK_CELLS));
   if (!scoreOnly && !linear && tlen * bw > MAX_TRACEBACK_CELLS) {
     throw new RangeError(
       `Traceback matrix would need ${tlen * bw} cells; use the band option, scoreOnly, or shorter sequences.`,

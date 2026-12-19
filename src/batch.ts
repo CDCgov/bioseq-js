@@ -2,7 +2,7 @@
 // against one reference (or many queries against one query) without rebuilding
 // the substitution profile per call. Solves CDCgov/bioseq-js#11.
 
-import { type AlignOptions, type Alignment, type AlignmentScore, alignWith } from "./align";
+import { type Alignment, type AlignmentScore, type AlignOptions, alignWith } from "./align";
 import { normalizeAlign } from "./normalize";
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
@@ -58,11 +58,15 @@ export function createAligner(fixed: Seq, options?: AlignerOptions): Aligner {
   return {
     length: fixedLen,
     align(query: Seq, optsOrScore?: AlignOptions | undefined): Alignment | null {
-      return alignWith(fixedIsReference ? fixed : query, fixedIsReference ? query : fixed, optsOrScore) as Alignment | null;
+      return alignWith(
+        fixedIsReference ? fixed : query,
+        fixedIsReference ? query : fixed,
+        optsOrScore,
+      ) as Alignment | null;
     },
     alignMany(queries: readonly Seq[], batchOpts?: AlignOptions): Array<Alignment | null> {
-      return queries.map((q) =>
-        alignWith(fixedIsReference ? fixed : q, fixedIsReference ? q : fixed, batchOpts) as Alignment | null,
+      return queries.map(
+        (q) => alignWith(fixedIsReference ? fixed : q, fixedIsReference ? q : fixed, batchOpts) as Alignment | null,
       );
     },
   };
@@ -75,10 +79,6 @@ export function createAligner(fixed: Seq, options?: AlignerOptions): Aligner {
  * without keeping the aligner around. The query profile is built once and
  * reused for every query.
  */
-export function alignMany(
-  reference: Seq,
-  queries: readonly Seq[],
-  options?: AlignOptions,
-): Array<Alignment | null> {
+export function alignMany(reference: Seq, queries: readonly Seq[], options?: AlignOptions): Array<Alignment | null> {
   return createAligner(reference, options).alignMany(queries, options);
 }

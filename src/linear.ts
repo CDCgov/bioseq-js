@@ -30,8 +30,8 @@ export function linearTraceback(
   const band = full ? Math.max(tlen, qlen) : lengthDiff + 512;
   const width = 2 * band + 1;
   const offFor = (i: number, j: number): number => j - i + band;
-  const loFor = (i: number): number => semiglobal ? 0 : Math.max(0, i - band);
-  const hiFor = (i: number): number => semiglobal ? qlen + 1 : Math.min(qlen + 1, i + band + 1);
+  const loFor = (i: number): number => (semiglobal ? 0 : Math.max(0, i - band));
+  const hiFor = (i: number): number => (semiglobal ? qlen + 1 : Math.min(qlen + 1, i + band + 1));
   const trace = new Uint8Array((tlen + 1) * width);
 
   // M/E/F rows.  Per-row arrays keep peak memory independent of sequence length.
@@ -44,8 +44,8 @@ export function linearTraceback(
   pm[offFor(0, 0)] = 0;
 
   let finalState = 0;
-  let finalJ = qlen;
-  let finalI = tlen;
+  const _finalJ = qlen;
+  const _finalI = tlen;
 
   for (let i = 0; i <= tlen; i++) {
     const cm = new Int32Array(width);
@@ -75,36 +75,60 @@ export function linearTraceback(
       // Match/substitution.
       const po = offFor(i - 1, j - 1);
       let best = pm[po];
-      let pred = 0;
-      if (pe[po] > best) { best = pe[po]; pred = 1; }
-      if (pf[po] > best) { best = pf[po]; pred = 2; }
+      let _pred = 0;
+      if (pe[po] > best) {
+        best = pe[po];
+        _pred = 1;
+      }
+      if (pf[po] > best) {
+        best = pf[po];
+        _pred = 2;
+      }
       cm[offset] = best + matrix[t[i - 1]][q[j - 1]];
 
       // Vertical gap (deletion).
       const eo = offFor(i - 1, j);
       best = pm[eo] - gapoe;
-      pred = 0;
-      if (pe[eo] - gapExtend > best) { best = pe[eo] - gapExtend; pred = 1; }
+      _pred = 0;
+      if (pe[eo] - gapExtend > best) {
+        best = pe[eo] - gapExtend;
+        _pred = 1;
+      }
       ce[offset] = best;
 
       // Horizontal gap (insertion).
       const fo = offFor(i, j - 1);
       best = pm[fo] - gapoe;
-      pred = 0;
-      if (pf[fo] - gapExtend > best) { best = pf[fo] - gapExtend; pred = 2; }
+      _pred = 0;
+      if (pf[fo] - gapExtend > best) {
+        best = pf[fo] - gapExtend;
+        _pred = 2;
+      }
       cf[offset] = best;
 
       const tcode = i * width + offset;
       let mpred = 0;
       let mbest = pm[po];
-      if (pe[po] > mbest) { mbest = pe[po]; mpred = 1; }
-      if (pf[po] > mbest) { mbest = pf[po]; mpred = 2; }
+      if (pe[po] > mbest) {
+        mbest = pe[po];
+        mpred = 1;
+      }
+      if (pf[po] > mbest) {
+        mbest = pf[po];
+        mpred = 2;
+      }
       let epred = 0;
       let ebest = pm[eo] - gapoe;
-      if (pe[eo] - gapExtend > ebest) { ebest = pe[eo] - gapExtend; epred = 1; }
+      if (pe[eo] - gapExtend > ebest) {
+        ebest = pe[eo] - gapExtend;
+        epred = 1;
+      }
       let fpred = 0;
       let fbest = pm[fo] - gapoe;
-      if (pf[fo] - gapExtend > fbest) { fbest = pf[fo] - gapExtend; fpred = 2; }
+      if (pf[fo] - gapExtend > fbest) {
+        fbest = pf[fo] - gapExtend;
+        fpred = 2;
+      }
       trace[tcode] = mpred | (epred << 2) | (fpred << 4);
     }
     pm = cm;
@@ -121,7 +145,11 @@ export function linearTraceback(
       const o = offFor(i, qlen);
       if (o >= 0 && o < width) {
         const v = pm[o];
-        if (v > best) { best = v; oi = i; finalState = 0; }
+        if (v > best) {
+          best = v;
+          oi = i;
+          finalState = 0;
+        }
       }
     }
   }
@@ -129,8 +157,14 @@ export function linearTraceback(
   const endOffset = offFor(oi, oj);
   let best = pm[endOffset];
   finalState = 0;
-  if (pe[endOffset] > best) { best = pe[endOffset]; finalState = 1; }
-  if (pf[endOffset] > best) { best = pf[endOffset]; finalState = 2; }
+  if (pe[endOffset] > best) {
+    best = pe[endOffset];
+    finalState = 1;
+  }
+  if (pf[endOffset] > best) {
+    best = pf[endOffset];
+    finalState = 2;
+  }
 
   const cigar: number[] = [];
   let i = oi;
