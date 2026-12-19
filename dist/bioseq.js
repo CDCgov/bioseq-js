@@ -45,67 +45,6 @@ var bioseq = (() => {
     str2cigar: () => str2cigar
   });
 
-  // src/alphabet.ts
-  function makeIntArray(length, bitSize, fill) {
-    const arr = bitSize <= 8 ? new Int8Array(length) : bitSize <= 16 ? new Int16Array(length) : new Int32Array(length);
-    if (fill !== void 0 && fill !== 0) arr.fill(fill);
-    return arr;
-  }
-  function makeAlphabetMap(str, defaultVal) {
-    const aMap = makeIntArray(256, 8, defaultVal);
-    const lstr = str.toLowerCase();
-    for (let n = 0; n < str.length; n++) {
-      aMap[str.charCodeAt(n)] = n;
-      aMap[lstr.charCodeAt(n)] = n;
-    }
-    return aMap;
-  }
-  var nt5 = makeAlphabetMap("ACGT", 4);
-  var nac = makeAlphabetMap("ACGTURYMKWSBDHVN", 16);
-  var aac = makeAlphabetMap("ARNDCQEGHILKMFPSTWYVBZX", 32);
-  var aa24 = makeAlphabetMap("ARNDCQEGHILKMFPSTWYVBZX*", 22);
-  function encode(seq, table = nt5) {
-    const s = new Uint8Array(seq.length);
-    for (let i = 0; i < seq.length; i++) {
-      const c = seq.charCodeAt(i);
-      s[i] = table[c < 256 ? c : 0];
-    }
-    return s;
-  }
-  function alphabetSize(table) {
-    let max = 0;
-    for (let i = 0; i < table.length; i++) if (table[i] > max) max = table[i];
-    return max + 1;
-  }
-  var COMPLEMENT = {
-    A: "T",
-    C: "G",
-    G: "C",
-    T: "A",
-    U: "A",
-    R: "Y",
-    Y: "R",
-    S: "S",
-    W: "W",
-    K: "M",
-    M: "K",
-    B: "V",
-    V: "B",
-    D: "H",
-    H: "D",
-    N: "N"
-  };
-  function reverseComplement(seq) {
-    let out = "";
-    for (let i = seq.length - 1; i >= 0; i--) {
-      const c = seq[i];
-      const up = c.toUpperCase();
-      const comp = COMPLEMENT[up];
-      out += comp === void 0 ? c : c === up ? comp : comp.toLowerCase();
-    }
-    return out;
-  }
-
   // src/cigar.ts
   var CIGAR_OPS = "MIDNSHP=XB";
   var CIGAR_MATCH = 0;
@@ -116,6 +55,11 @@ var bioseq = (() => {
     let s = "";
     for (let k = 0; k < cigar.length; k++) s += (cigar[k] >>> 4).toString() + CIGAR_OPS.charAt(cigar[k] & 15);
     return s;
+  }
+  function cigarPush(cigar, op, len) {
+    const last = cigar.length - 1;
+    if (last < 0 || op !== (cigar[last] & 15)) cigar.push(len << 4 | op);
+    else cigar[last] += len << 4;
   }
   function str2cigar(str) {
     const out = [];
@@ -217,12 +161,68 @@ var bioseq = (() => {
     };
   }
 
-  // src/align.ts
-  var NEG_INF = -(1 << 29);
-  var MAX_TRACEBACK_CELLS = 2 ** 31;
-  var scratchH = null;
-  var scratchE = null;
-  var scratchZ = null;
+  // src/alphabet.ts
+  function makeIntArray(length, bitSize, fill) {
+    const arr = bitSize <= 8 ? new Int8Array(length) : bitSize <= 16 ? new Int16Array(length) : new Int32Array(length);
+    if (fill !== void 0 && fill !== 0) arr.fill(fill);
+    return arr;
+  }
+  function makeAlphabetMap(str, defaultVal) {
+    const aMap = makeIntArray(256, 8, defaultVal);
+    const lstr = str.toLowerCase();
+    for (let n = 0; n < str.length; n++) {
+      aMap[str.charCodeAt(n)] = n;
+      aMap[lstr.charCodeAt(n)] = n;
+    }
+    return aMap;
+  }
+  var nt5 = makeAlphabetMap("ACGT", 4);
+  var nac = makeAlphabetMap("ACGTURYMKWSBDHVN", 16);
+  var aac = makeAlphabetMap("ARNDCQEGHILKMFPSTWYVBZX", 32);
+  var aa24 = makeAlphabetMap("ARNDCQEGHILKMFPSTWYVBZX*", 22);
+  function encode(seq, table = nt5) {
+    const s = new Uint8Array(seq.length);
+    for (let i = 0; i < seq.length; i++) {
+      const c = seq.charCodeAt(i);
+      s[i] = table[c < 256 ? c : 0];
+    }
+    return s;
+  }
+  function alphabetSize(table) {
+    let max = 0;
+    for (let i = 0; i < table.length; i++) if (table[i] > max) max = table[i];
+    return max + 1;
+  }
+  var COMPLEMENT = {
+    A: "T",
+    C: "G",
+    G: "C",
+    T: "A",
+    U: "A",
+    R: "Y",
+    Y: "R",
+    S: "S",
+    W: "W",
+    K: "M",
+    M: "K",
+    B: "V",
+    V: "B",
+    D: "H",
+    H: "D",
+    N: "N"
+  };
+  function reverseComplement(seq) {
+    let out = "";
+    for (let i = seq.length - 1; i >= 0; i--) {
+      const c = seq[i];
+      const up = c.toUpperCase();
+      const comp = COMPLEMENT[up];
+      out += comp === void 0 ? c : c === up ? comp : comp.toLowerCase();
+    }
+    return out;
+  }
+
+  // src/normalize.ts
   function absPair(gap) {
     if (gap === void 0) return [1, 1];
     if (typeof gap === "number") return [0, Math.abs(gap)];
@@ -231,14 +231,16 @@ var bioseq = (() => {
   function isPair(m) {
     return m !== void 0 && m.length === 2 && typeof m[0] === "number" && typeof m[1] === "number";
   }
-  function genScoreMatrix(n, match, mismatch) {
-    const b = mismatch > 0 ? -mismatch : mismatch;
-    const m = [];
-    for (let i = 0; i < n; i++) {
-      m[i] = [];
-      for (let j = 0; j < n; j++) m[i][j] = i === n - 1 || j === n - 1 ? 0 : i === j ? match : b;
-    }
-    return m;
+  function resolveMatrix(matrix, table) {
+    return isPair(matrix) ? genScoreMatrix(alphabetSize(table), matrix[0], matrix[1]) : matrix ?? genScoreMatrix(alphabetSize(table), 1, -1);
+  }
+  function resolveBand(band, tlen, qlen) {
+    const lenDiff = tlen > qlen ? tlen - qlen : qlen - tlen;
+    if (band == null || band < 0) return Math.max(tlen, qlen);
+    return Math.max(Math.floor(band), lenDiff);
+  }
+  function grow(current, min, factory) {
+    return current !== null && current.length >= min ? current : factory(min);
   }
   function checkCodes(s, n, what) {
     for (let i = 0; i < s.length; i++) {
@@ -249,34 +251,75 @@ var bioseq = (() => {
       }
     }
   }
-  function alignWith(reference, query, options = {}) {
+  function normalizeAlign(reference, query, options = {}) {
     const mode = options.mode ?? "local";
     if (mode !== "local" && mode !== "global" && mode !== "semiglobal") throw new TypeError(`Unknown mode: ${mode}`);
-    const isLocal = mode === "local";
-    const isSemi = mode === "semiglobal";
     const table = options.table ?? nt5;
-    const scoreOnly = options.scoreOnly === true;
     const t = typeof reference === "string" ? encode(reference, table) : reference;
     const q = typeof query === "string" ? encode(query, table) : query;
     const tlen = t.length;
     const qlen = q.length;
-    const matrix = isPair(options.matrix) ? genScoreMatrix(alphabetSize(table), options.matrix[0], options.matrix[1]) : options.matrix ?? genScoreMatrix(alphabetSize(table), 1, -1);
+    const matrix = resolveMatrix(options.matrix, table);
     const nsym = matrix.length;
     checkCodes(t, nsym, "Reference");
     checkCodes(q, nsym, "Query");
+    const [gapOpen, gapExtend] = absPair(options.gap);
+    return {
+      t,
+      q,
+      tlen,
+      qlen,
+      matrix,
+      nsym,
+      gapOpen,
+      gapExtend,
+      band: resolveBand(options.band, tlen, qlen),
+      mode,
+      isLocal: mode === "local",
+      isSemi: mode === "semiglobal",
+      scoreOnly: options.scoreOnly === true
+    };
+  }
+
+  // src/align.ts
+  var NEG_INF = -(1 << 29);
+  var MAX_TRACEBACK_CELLS = 2 ** 31;
+  var scratchH = null;
+  var scratchE = null;
+  var scratchZ = null;
+  function genScoreMatrix(n, match, mismatch) {
+    const b = mismatch > 0 ? -mismatch : mismatch;
+    const m = [];
+    for (let i = 0; i < n; i++) {
+      m[i] = [];
+      for (let j = 0; j < n; j++) m[i][j] = i === n - 1 || j === n - 1 ? 0 : i === j ? match : b;
+    }
+    return m;
+  }
+  function alignWith(reference, query, options = {}) {
+    const {
+      t,
+      q,
+      tlen,
+      qlen,
+      matrix,
+      nsym,
+      band,
+      isLocal,
+      isSemi,
+      scoreOnly,
+      gapOpen: gapo,
+      gapExtend: gape
+    } = normalizeAlign(reference, query, options);
     const qp = new Int32Array(nsym * qlen);
     for (let a = 0; a < nsym; a++) {
       const row = matrix[a];
       for (let j = 0; j < qlen; j++) qp[a * qlen + j] = row[q[j]];
     }
-    const maxLen = qlen > tlen ? qlen : tlen;
-    let w = options.band == null || options.band < 0 || isSemi ? maxLen : Math.floor(options.band);
-    const lenDiff = tlen > qlen ? tlen - qlen : qlen - tlen;
-    if (w < lenDiff) w = lenDiff;
-    const [gapo, gape] = absPair(options.gap);
+    const w = isSemi ? Math.max(tlen, qlen) : band;
     const gapoe = gapo + gape;
-    if (!scratchH || scratchH.length < qlen + 1) scratchH = new Int32Array(qlen + 1);
-    if (!scratchE || scratchE.length < qlen + 1) scratchE = new Int32Array(qlen + 1);
+    scratchH = grow(scratchH, qlen + 1, (n) => new Int32Array(n));
+    scratchE = grow(scratchE, qlen + 1, (n) => new Int32Array(n));
     const H = scratchH;
     const E = scratchE;
     if (isLocal) {
@@ -297,9 +340,7 @@ var bioseq = (() => {
         `Traceback matrix would need ${tlen * bw} cells; use the band option, scoreOnly, or shorter sequences.`
       );
     }
-    if (!scoreOnly) {
-      if (!scratchZ || scratchZ.length < tlen * bw) scratchZ = new Uint8Array(tlen * bw);
-    }
+    if (!scoreOnly) scratchZ = grow(scratchZ, tlen * bw, (n) => new Uint8Array(n));
     const z = scoreOnly ? new Uint8Array(0) : scratchZ;
     let max = 0;
     let endI = -1;
@@ -385,11 +426,7 @@ var bioseq = (() => {
     }
     if (scoreOnly) return { score, refEnd, queryEnd };
     const cigar = [];
-    const push = (op, len) => {
-      const last = cigar.length - 1;
-      if (last < 0 || op !== (cigar[last] & 15)) cigar.push(len << 4 | op);
-      else cigar[last] += len << 4;
-    };
+    const push = (op, len) => cigarPush(cigar, op, len);
     let i;
     let k;
     if (isLocal) {
@@ -443,15 +480,7 @@ var bioseq = (() => {
       throw new TypeError(`bealign supports modes local and global, got ${mode}`);
     const isLocal = mode === "local";
     const scoreOnly = options.scoreOnly === true;
-    const table = options.table ?? nt5;
-    const t = typeof reference === "string" ? encode(reference, table) : reference;
-    const q = typeof query === "string" ? encode(query, table) : query;
-    const tlen = t.length;
-    const qlen = q.length;
-    const matrix = options.matrix === void 0 || options.matrix.length === 2 && typeof options.matrix[0] === "number" ? genScoreMatrix(alphabetSize(table), 1, -1) : options.matrix;
-    const nsym = matrix.length;
-    for (let i2 = 0; i2 < tlen; i2++) if (t[i2] >= nsym) throw new RangeError("Reference symbol outside score matrix");
-    for (let i2 = 0; i2 < qlen; i2++) if (q[i2] >= nsym) throw new RangeError("Query symbol outside score matrix");
+    const { t, q, tlen, qlen, matrix, nsym, band: w } = normalizeAlign(reference, query, options);
     let minScore = 0;
     let maxScore = 0;
     for (let a = 0; a < nsym; a++)
@@ -463,8 +492,6 @@ var bioseq = (() => {
     const openGap = options.gap === void 0 ? 2 * scoreWeight : typeof options.gap === "number" ? Math.abs(options.gap) : Math.abs(options.gap[0]);
     const extendGap = options.gap === void 0 ? (maxScore + minScore) / (40 / 3) : typeof options.gap === "number" ? 0 : Math.abs(options.gap[1]);
     const miscall = options.miscall ?? 3 * scoreWeight;
-    const lenDiff = tlen > qlen ? tlen - qlen : qlen - tlen;
-    const w = options.band == null || options.band < 0 ? tlen + qlen : Math.floor(options.band) < lenDiff ? lenDiff : Math.floor(options.band);
     const W = qlen + 1;
     const size = (tlen + 1) * W;
     const integerScores = Number.isInteger(openGap) && Number.isInteger(extendGap) && Number.isInteger(miscall) && matrix.every((row) => row.every((v) => Number.isInteger(v)));
@@ -516,11 +543,7 @@ var bioseq = (() => {
     if (scoreOnly) return { score, refEnd: isLocal ? bestI + 1 : tlen, queryEnd: isLocal ? bestJ + 1 : qlen };
     if (isLocal && best <= 0) return null;
     const cigar = [];
-    const push = (op, len) => {
-      const last = cigar.length - 1;
-      if (last < 0 || op !== (cigar[last] & 15)) cigar.push(len << 4 | op);
-      else cigar[last] += len << 4;
-    };
+    const push = (op, len) => cigarPush(cigar, op, len);
     let i = isLocal ? bestI : tlen - 1;
     let j = isLocal ? bestJ : qlen - 1;
     while (i >= 0 && j >= 0) {
