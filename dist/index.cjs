@@ -251,40 +251,42 @@ function linearTraceback(t, q, opts) {
   const offFor = (i2, j2) => j2 - i2 + band;
   const loFor = (i2) => semiglobal ? 0 : Math.max(0, i2 - band);
   const hiFor = (i2) => semiglobal ? qlen + 1 : Math.min(qlen + 1, i2 + band + 1);
-  const trace = new Uint8Array((tlen + 1) * width);
+  const maxCells = semiglobal ? qlen + 1 : 2 * band + 1;
+  const trace = new Uint8Array((tlen + 1) * maxCells);
+  const trowFor = (i2) => i2 * maxCells;
   let pm = new Int32Array(width);
   let pe = new Int32Array(width);
   let pf = new Int32Array(width);
+  let cm = new Int32Array(width);
+  let ce = new Int32Array(width);
+  let cf = new Int32Array(width);
   pm.fill(NEG_INF);
   pe.fill(NEG_INF);
   pf.fill(NEG_INF);
   pm[offFor(0, 0)] = 0;
   let finalState = 0;
-  const _finalJ = qlen;
-  const _finalI = tlen;
   for (let i2 = 0; i2 <= tlen; i2++) {
-    const cm = new Int32Array(width);
-    const ce = new Int32Array(width);
-    const cf = new Int32Array(width);
     cm.fill(NEG_INF);
     ce.fill(NEG_INF);
     cf.fill(NEG_INF);
     const lo = loFor(i2);
     const hi = hiFor(i2);
+    const trow = trowFor(i2);
     for (let j2 = lo; j2 < hi; j2++) {
       const offset = offFor(i2, j2);
+      const tcol = j2 - lo;
       if (i2 === 0) {
         if (j2 === 0) {
           cm[offset] = 0;
           continue;
         }
         cf[offset] = j2 === 1 ? -gapoe : cf[offset - 1] - gapExtend;
-        trace[offset] = j2 === 1 ? 0 : 2 << 4;
+        trace[trow + tcol] = j2 === 1 ? 0 : 2 << 4;
         continue;
       }
       if (j2 === 0) {
         ce[offset] = i2 === 1 ? pm[offFor(0, 0)] - gapoe : pe[offset + 1] - gapExtend;
-        trace[i2 * width + offset] = i2 === 1 ? 0 : 1 << 2;
+        trace[trow + tcol] = i2 === 1 ? 0 : 1 << 2;
         continue;
       }
       const po = offFor(i2 - 1, j2 - 1);
@@ -315,7 +317,6 @@ function linearTraceback(t, q, opts) {
         _pred = 2;
       }
       cf[offset] = best2;
-      const tcode = i2 * width + offset;
       let mpred = 0;
       let mbest = pm[po];
       if (pe[po] > mbest) {
@@ -338,39 +339,46 @@ function linearTraceback(t, q, opts) {
         fbest = pf[fo] - gapExtend;
         fpred = 2;
       }
-      trace[tcode] = mpred | epred << 2 | fpred << 4;
+      trace[trow + tcol] = mpred | epred << 2 | fpred << 4;
     }
+    let tmp = pm;
     pm = cm;
+    cm = tmp;
+    tmp = pe;
     pe = ce;
+    ce = tmp;
+    tmp = pf;
     pf = cf;
+    cf = tmp;
   }
   let oi = tlen;
   let oj = qlen;
+  let best = NEG_INF;
   if (semiglobal) {
-    let best2 = NEG_INF;
     for (let i2 = 0; i2 <= tlen; i2++) {
       const o = offFor(i2, qlen);
       if (o >= 0 && o < width) {
         const v = pm[o];
-        if (v > best2) {
-          best2 = v;
+        if (v > best) {
+          best = v;
           oi = i2;
           finalState = 0;
         }
       }
     }
   }
-  oj = qlen;
   const endOffset = offFor(oi, oj);
-  let best = pm[endOffset];
-  finalState = 0;
-  if (pe[endOffset] > best) {
-    best = pe[endOffset];
-    finalState = 1;
-  }
-  if (pf[endOffset] > best) {
-    best = pf[endOffset];
-    finalState = 2;
+  if (!semiglobal) {
+    best = pm[endOffset];
+    finalState = 0;
+    if (pe[endOffset] > best) {
+      best = pe[endOffset];
+      finalState = 1;
+    }
+    if (pf[endOffset] > best) {
+      best = pf[endOffset];
+      finalState = 2;
+    }
   }
   const cigar = [];
   let i = oi;
@@ -379,25 +387,26 @@ function linearTraceback(t, q, opts) {
   while (i > 0 || j > 0) {
     const off = offFor(i, j);
     if (off < 0 || off >= width) break;
+    const tcode = trowFor(i) + (j - loFor(i));
     if (state === 0) {
       if (i === 0 || j === 0) break;
       cigarPush(cigar, CIGAR_MATCH, 1);
-      const pred = trace[i * width + off] & 3;
+      const pred = trace[tcode] & 3;
       i--;
       j--;
       state = pred;
     } else if (state === 1) {
       cigarPush(cigar, CIGAR_DEL, 1);
-      const tcode = i * width + off;
       i--;
       state = trace[tcode] >> 2 & 3;
     } else {
       cigarPush(cigar, CIGAR_INS, 1);
-      const tcode = i * width + off;
       j--;
       state = trace[tcode] >> 4 & 3;
     }
   }
+  if (i > 0) cigarPush(cigar, CIGAR_DEL, i);
+  if (j > 0) cigarPush(cigar, CIGAR_INS, j);
   cigar.reverse();
   return cigar;
 }
@@ -696,6 +705,7 @@ function complementCodes(q) {
 var scratchH = null;
 var scratchE = null;
 var scratchZ = null;
+var scratchQP = null;
 function genScoreMatrix(n, match, mismatch) {
   const b = mismatch > 0 ? -mismatch : mismatch;
   const m = [];
@@ -739,7 +749,8 @@ function alignWith(reference, query, options = {}) {
     gapOpen: gapo,
     gapExtend: gape
   } = normalizeAlign(reference, query, options);
-  const qp = new Int32Array(nsym * qlen);
+  const qp = grow(scratchQP, nsym * qlen, (n) => new Int32Array(n));
+  scratchQP = qp;
   for (let a = 0; a < nsym; a++) {
     const row = matrix[a];
     for (let j = 0; j < qlen; j++) qp[a * qlen + j] = row[q[j]];
@@ -779,8 +790,12 @@ function alignWith(reference, query, options = {}) {
   const xDrop = options.xDrop !== void 0 ? Math.max(0, options.xDrop) : Infinity;
   const zDrop = options.zDrop !== void 0 ? Math.max(0, options.zDrop) : Infinity;
   const isSplice = options.mode === "splice";
-  const isGt = (i2) => t[i2] === 2 && t[i2 + 1] === 3;
-  const isAg = (i2) => t[i2] === 0 && t[i2 + 1] === 3;
+  const spliceOpen = isSplice ? new Uint8Array(tlen) : null;
+  if (spliceOpen) {
+    for (let i2 = 0; i2 < tlen; i2++) {
+      spliceOpen[i2] = t[i2] === 2 && t[i2 + 1] === 3 || t[i2] === 0 && t[i2 + 1] === 3 ? 1 : 0;
+    }
+  }
   for (let i2 = 0; i2 < tlen; i2++) {
     let h1 = 0;
     let f = 0;
@@ -811,7 +826,7 @@ function alignWith(reference, query, options = {}) {
       h1 = h;
       mj = m > h ? mj : j;
       m = m > h ? m : h;
-      const open = isSplice && (isGt(i2) || isAg(i2)) ? Math.min(gapoe, gape) : gapoe;
+      const open = spliceOpen !== null && spliceOpen[i2] ? Math.min(gapoe, gape) : gapoe;
       h -= open;
       if (isLocal && h < 0) h = 0;
       e -= gape;
@@ -1005,10 +1020,13 @@ function bealign(reference, query, options = {}) {
   const H = (integerScores ? scratch : scratch).subarray(0, size);
   const D = (integerScores ? scratch : scratch).subarray(size, 2 * size);
   const I = (integerScores ? scratch : scratch).subarray(2 * size, 3 * size);
-  H.fill(0);
-  D.fill(0);
-  I.fill(0);
-  const inHomopolymer = (seq, k) => k >= 2 && seq[k] === seq[k - 1] && seq[k] === seq[k - 2];
+  H.fill(0, 0, size);
+  D.fill(0, 0, size);
+  I.fill(0, 0, size);
+  const tHom = new Uint8Array(tlen);
+  for (let k = 2; k < tlen; k++) tHom[k] = t[k] === t[k - 1] && t[k] === t[k - 2] ? 1 : 0;
+  const qHom = new Uint8Array(qlen);
+  for (let k = 2; k < qlen; k++) qHom[k] = q[k] === q[k - 1] && q[k] === q[k - 2] ? 1 : 0;
   let best = 0;
   let bestI = 0;
   let bestJ = 0;
@@ -1033,8 +1051,8 @@ function bealign(reference, query, options = {}) {
       let score2 = m;
       if (d > score2) score2 = d;
       if (ins > score2) score2 = ins;
-      if (score2 === d && d > m && inHomopolymer(t, i2)) score2 -= miscall;
-      if (score2 === ins && ins > m && ins >= d && inHomopolymer(q, j2)) score2 -= miscall;
+      if (score2 === d && d > m && tHom[i2]) score2 -= miscall;
+      if (score2 === ins && ins > m && ins >= d && qHom[j2]) score2 -= miscall;
       H[cur] = score2;
       D[cur] = d;
       I[cur] = ins;
