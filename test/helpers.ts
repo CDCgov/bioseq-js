@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Alignment } from "../src/index";
 
 const require = createRequire(import.meta.url);

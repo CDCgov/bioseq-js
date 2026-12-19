@@ -21,6 +21,16 @@ export function cigar2str(cigar: readonly number[]): string {
   return s;
 }
 
+/**
+ * Append an operation to a packed CIGAR array, merging it with the preceding
+ * run when it has the same op. Shared by the aligners' tracebacks.
+ */
+export function cigarPush(cigar: number[], op: number, len: number): void {
+  const last = cigar.length - 1;
+  if (last < 0 || op !== (cigar[last] & 0xf)) cigar.push((len << 4) | op);
+  else cigar[last] += len << 4;
+}
+
 /** Parse a CIGAR string (e.g. `"5M2I4M"`) into the packed numeric form. */
 export function str2cigar(str: string): number[] {
   const out: number[] = [];
