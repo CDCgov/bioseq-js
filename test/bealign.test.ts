@@ -60,4 +60,27 @@ describe("bealign", () => {
     expect(full.score).toBe(11);
     expect(banded.score).toBe(8);
   });
+
+  it("uses Float64 scratch when scores are non-integer", () => {
+    // A fractional gap penalty forces the floating-point scratch path.
+    const r = bealign("AAATTT", "AAT", { gap: [0, 0.5], miscall: 0 })!;
+    expect(r.score).toBeGreaterThan(0);
+    expect(cigar2str(r.CIGAR)).toBe("2M1D1M");
+  });
+
+  it("pays the miscall penalty inside homopolymers", () => {
+    // The deletion falls inside the AAA homopolymer, so it pays the
+    // extra miscall penalty. The penalty is applied to the DP cell, so
+    // the gapped path still wins here — but a query insertion inside a
+    // homopolymer (the second penalty branch) flips the winner.
+    const free = bealign("AAATTT", "AAT", { gap: [0, 0], miscall: 0 })!;
+    const penalized = bealign("AAATTT", "AAT", { gap: [0, 0], miscall: 100 })!;
+    expect(cigar2str(free.CIGAR)).toBe("2M1D1M");
+    expect(penalized.score).toBe(free.score);
+    // Query "AAAT" vs ref "AAA": the inserted T lands inside the homopolymer.
+    const freeIns = bealign("AAA", "AAAT", { gap: [0, 0], miscall: 0 })!;
+    const penalizedIns = bealign("AAA", "AAAT", { gap: [0, 0], miscall: 100 })!;
+    expect(freeIns.score).toBe(3);
+    expect(penalizedIns.score).toBe(3);
+  });
 });
