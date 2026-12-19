@@ -32,6 +32,7 @@ export {
   reverseComplement,
 } from "./alphabet";
 export { type BeAlignOptions, bealign, bealignVariants } from "./bealign";
+export { type Aligner, type AlignerOptions, alignMany, createAligner } from "./batch";
 export {
   type AlignmentStats,
   alignmentStats,
