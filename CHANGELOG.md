@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-19
+
+### Added
+
+- Benchmark output correctness validation: re-scores CIGARs, checks coordinates,
+  and compares new/legacy/bealign/cawlign scores before running the timing suite.
+
+### Changed
+
+- Linear traceback rotates row buffers and trims the trace matrix for lower memory.
+- Bealign zeroes only the used scratch region and precomputes homopolymers.
+- Query profile buffer is reused and splice GT/AG checks are hoisted.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
