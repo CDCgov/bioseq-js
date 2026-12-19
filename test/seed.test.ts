@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignSeeded, seed } from "../src/index";
+import { align, alignSeeded, seed } from "../src/index";
 
 describe("k-mer seeding (#19)", () => {
   it("finds exact k-mer matches", () => {
@@ -16,6 +16,36 @@ describe("k-mer seeding (#19)", () => {
   it("respects maxSeeds", () => {
     const seeds = seed("AAAA", "AAAA", { k: 2, maxSeeds: 2 });
     expect(seeds).toHaveLength(2);
+  });
+
+  it("maxSeeds 0 returns no seeds", () => {
+    expect(seed("ACGT", "ACGT", { k: 4, maxSeeds: 0 })).toEqual([]);
+  });
+
+  it("minSeeds gates alignSeeded", () => {
+    // Two seeds exist; minSeeds 3 rejects them.
+    expect(alignSeeded("ACGTACGT", "ACGT", { k: 4, minSeeds: 3 })).toBeNull();
+    // minSeeds 2 (the actual count) keeps them.
+    expect(alignSeeded("ACGTACGT", "ACGT", { k: 4, minSeeds: 2 })).not.toBeNull();
+    // minSeeds 0 with no seeds still aligns (0 seeds >= 0).
+    expect(alignSeeded("AAAA", "CCCC", { k: 4, minSeeds: 0, mode: "global" })).not.toBeNull();
+  });
+
+  it("alignSeeded band covers the full sequences", () => {
+    // A seed span narrower than the sequences must not cut the alignment.
+    const ref = "AAAAAAAAAAGATTACAAAA";
+    const q = "GATTACAXXXX";
+    const seeded = alignSeeded(ref, q, { k: 4, mode: "global" })!;
+    const unbanded = align(ref, q, { mode: "global" })!;
+    expect(seeded.score).toBe(unbanded.score);
+  });
+
+  it("alignSeeded honours an explicit band", () => {
+    const ref = "AAAAAAAAAAGATTACAAAA";
+    const q = "GATTACAXXXX";
+    expect(alignSeeded(ref, q, { k: 4, mode: "global", band: 20 })!.score).toBe(
+      align(ref, q, { mode: "global", band: 20 })!.score,
+    );
   });
 
   it("respects diagonalBand", () => {

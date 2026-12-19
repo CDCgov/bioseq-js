@@ -62,8 +62,8 @@ export function seed(reference: Seq, query: Seq, options?: SeedOptions): Seed[] 
     if (!hits) continue;
     for (const refStart of hits) {
       if (diagonalBand !== Infinity && Math.abs(refStart - j) > diagonalBand) continue;
-      seeds.push({ refStart, queryStart: j, length: k });
       if (seeds.length >= maxSeeds) return seeds;
+      seeds.push({ refStart, queryStart: j, length: k });
     }
   }
   return seeds;
@@ -74,7 +74,7 @@ export function seed(reference: Seq, query: Seq, options?: SeedOptions): Seed[] 
  *
  * The seeds are used to restrict the band around the diagonal; the actual
  * alignment is still a full DP pass, but the band is much tighter when seeds
- * are dense. Returns `null` when no seeds are found and `scoreOnly` is false.
+ * are dense. Returns `null` when fewer than `minSeeds` seeds are found.
  */
 export function alignSeeded(
   reference: Seq,
@@ -92,9 +92,16 @@ export function alignSeeded(
   options: AlignOptions & SeedOptions = {},
 ): Alignment | AlignmentScore | null {
   const seeds = seed(reference, query, options);
-  if (seeds.length === 0 && options.minSeeds !== 0) return null;
+  const minSeeds = options.minSeeds ?? 1;
+  if (seeds.length < minSeeds) return null;
 
-  // Use the seed span to set a tight band around the diagonal.
+  const refLen = typeof reference === "string" ? reference.length : reference.length;
+  const qLen = typeof query === "string" ? query.length : query.length;
+
+  // Use the seed span to set a tight band around the diagonal, but never
+  // tighter than the sequences themselves: a seed only anchors one k-mer, so
+  // the band must still cover the full query/reference or the DP would miss
+  // the rest of the alignment. An explicit `band` option wins.
   let minRef = Infinity;
   let maxRef = -Infinity;
   let minQ = Infinity;
@@ -105,7 +112,8 @@ export function alignSeeded(
     if (s.queryStart < minQ) minQ = s.queryStart;
     if (s.queryStart > maxQ) maxQ = s.queryStart;
   }
-  const band = Math.max(maxRef - minRef, maxQ - minQ) + 1;
+  const seedBand = Math.max(maxRef - minRef, maxQ - minQ) + 1;
+  const band = options.band !== undefined ? options.band : Math.max(seedBand, refLen, qLen);
 
   return alignWith(reference, query, { ...options, band });
 }

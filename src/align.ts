@@ -94,6 +94,18 @@ const NEG_INF = -(1 << 29);
 const MAX_TRACEBACK_CELLS = 2 ** 31;
 const AUTO_LINEAR_TRACEBACK_CELLS = 16 * 1024 * 1024;
 
+// Numeric reverse-complement for pre-encoded nucleotide codes: A=0,C=1,G=2,T=3.
+// Reverses the sequence and complements each code; unknown codes (4, 16, ...)
+// are left as-is.
+function complementCodes(q: ArrayLike<number>): Uint8Array {
+  const out = new Uint8Array(q.length);
+  for (let i = 0; i < q.length; i++) {
+    const c = q[q.length - 1 - i];
+    out[i] = c === 0 ? 3 : c === 1 ? 2 : c === 2 ? 1 : c === 3 ? 0 : c;
+  }
+  return out;
+}
+
 // Scratch buffers reused across calls (grown on demand) to avoid re-allocating per alignment.
 let scratchH: Int32Array | null = null;
 let scratchE: Int32Array | null = null;
@@ -140,7 +152,9 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
   if (strand === "both" || strand === "-") {
     if (options.table === undefined || options.table === nt5 || options.table === nac) {
       // Nucleotide table: "-" aligns the reverse complement, "both" picks the better.
-      const rc = typeof query === "string" ? reverseComplement(query) : query;
+      // Pre-encoded (array) queries are complemented in place; only A/C/G/T codes
+      // exist, so a numeric complement is exact.
+      const rc = typeof query === "string" ? reverseComplement(query) : complementCodes(query);
       if (strand === "-") {
         const minus = alignWith(reference, rc, { ...options, strand: "+" });
         return minus === null ? null : { ...minus, strand: "-" };

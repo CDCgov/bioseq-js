@@ -114,10 +114,13 @@ function defaultFactory(): WorkerLike {
     const W = g.Worker as new (url: string) => WorkerLike;
     return new W("./worker.js");
   }
-  // In Node, use worker_threads.
-  const g2 = globalThis as Record<string, unknown>;
-  const req = g2.require as (mod: string) => { Worker: new (path: string) => WorkerLike };
-  const { Worker: NodeWorker } = req("worker_threads");
+  // In Node, use worker_threads. `require` is not on globalThis in ESM, so
+  // fall back to createRequire when available.
+  const createRe = g.createRequire as ((p: string) => (m: string) => unknown) | undefined;
+  const req =
+    (g.require as ((m: string) => unknown) | undefined) ?? (createRe ? createRe("file:///index.js") : undefined);
+  if (!req) throw new Error("worker_threads is not available in this environment");
+  const { Worker: NodeWorker } = req("worker_threads") as { Worker: new (path: string) => WorkerLike };
   return new NodeWorker("./worker.js");
 }
 

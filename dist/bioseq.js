@@ -38,6 +38,7 @@ var bioseq = (() => {
     alphabetSize: () => alphabetSize,
     alphabetSizeOf: () => alphabetSizeOf,
     bealign: () => bealign,
+    bealignOutput: () => bealignOutput,
     bealignVariants: () => bealignVariants,
     bsg_enc_seq: () => bsg_enc_seq,
     cigar2gaps: () => cigar2gaps,
@@ -684,6 +685,14 @@ var bioseq = (() => {
   var NEG_INF2 = -(1 << 29);
   var MAX_TRACEBACK_CELLS = 2 ** 31;
   var AUTO_LINEAR_TRACEBACK_CELLS = 16 * 1024 * 1024;
+  function complementCodes(q) {
+    const out = new Uint8Array(q.length);
+    for (let i = 0; i < q.length; i++) {
+      const c = q[q.length - 1 - i];
+      out[i] = c === 0 ? 3 : c === 1 ? 2 : c === 2 ? 1 : c === 3 ? 0 : c;
+    }
+    return out;
+  }
   var scratchH = null;
   var scratchE = null;
   var scratchZ = null;
@@ -703,7 +712,7 @@ var bioseq = (() => {
     const strand = options.strand ?? "+";
     if (strand === "both" || strand === "-") {
       if (options.table === void 0 || options.table === nt5 || options.table === nac) {
-        const rc = typeof query === "string" ? reverseComplement(query) : query;
+        const rc = typeof query === "string" ? reverseComplement(query) : complementCodes(query);
         if (strand === "-") {
           const minus2 = alignWith(reference, rc, { ...options, strand: "+" });
           return minus2 === null ? null : { ...minus2, strand: "-" };
@@ -942,12 +951,13 @@ var bioseq = (() => {
         return alignWith(
           fixedIsReference ? fixed : query,
           fixedIsReference ? query : fixed,
-          optsOrScore
+          optsOrScore ? { ...base, ...optsOrScore } : base
         );
       },
       alignMany(queries, batchOpts) {
+        const opts2 = batchOpts ? { ...base, ...batchOpts } : base;
         return queries.map(
-          (q) => alignWith(fixedIsReference ? fixed : q, fixedIsReference ? q : fixed, batchOpts)
+          (q) => alignWith(fixedIsReference ? fixed : q, fixedIsReference ? q : fixed, opts2)
         );
       }
     };
@@ -964,6 +974,9 @@ var bioseq = (() => {
     pairwise: { output: "pairwise" },
     refmap: { output: "refmap" }
   };
+  function bealignOutput(options) {
+    return options.output ?? "pairwise";
+  }
   function bealign(reference, query, options = {}) {
     const mode = options.mode ?? "local";
     if (mode !== "local" && mode !== "global")
@@ -992,6 +1005,9 @@ var bioseq = (() => {
     const H = (integerScores ? scratch : scratch).subarray(0, size);
     const D = (integerScores ? scratch : scratch).subarray(size, 2 * size);
     const I = (integerScores ? scratch : scratch).subarray(2 * size, 3 * size);
+    H.fill(0);
+    D.fill(0);
+    I.fill(0);
     const inHomopolymer = (seq, k) => k >= 2 && seq[k] === seq[k - 1] && seq[k] === seq[k - 2];
     let best = 0;
     let bestI = 0;
@@ -1091,15 +1107,18 @@ var bioseq = (() => {
       if (!hits) continue;
       for (const refStart of hits) {
         if (diagonalBand !== Infinity && Math.abs(refStart - j) > diagonalBand) continue;
-        seeds.push({ refStart, queryStart: j, length: k });
         if (seeds.length >= maxSeeds) return seeds;
+        seeds.push({ refStart, queryStart: j, length: k });
       }
     }
     return seeds;
   }
   function alignSeeded(reference, query, options = {}) {
     const seeds = seed(reference, query, options);
-    if (seeds.length === 0 && options.minSeeds !== 0) return null;
+    const minSeeds = options.minSeeds ?? 1;
+    if (seeds.length < minSeeds) return null;
+    const refLen = typeof reference === "string" ? reference.length : reference.length;
+    const qLen = typeof query === "string" ? query.length : query.length;
     let minRef = Infinity;
     let maxRef = -Infinity;
     let minQ = Infinity;
@@ -1110,7 +1129,8 @@ var bioseq = (() => {
       if (s.queryStart < minQ) minQ = s.queryStart;
       if (s.queryStart > maxQ) maxQ = s.queryStart;
     }
-    const band = Math.max(maxRef - minRef, maxQ - minQ) + 1;
+    const seedBand = Math.max(maxRef - minRef, maxQ - minQ) + 1;
+    const band = options.band !== void 0 ? options.band : Math.max(seedBand, refLen, qLen);
     return alignWith(reference, query, { ...options, band });
   }
 
@@ -1170,8 +1190,9 @@ var bioseq = (() => {
       const W = g.Worker;
       return new W("./worker.js");
     }
-    const g2 = globalThis;
-    const req = g2.require;
+    const createRe = g.createRequire;
+    const req = g.require ?? (createRe ? createRe("file:///index.js") : void 0);
+    if (!req) throw new Error("worker_threads is not available in this environment");
     const { Worker: NodeWorker } = req("worker_threads");
     return new NodeWorker("./worker.js");
   }

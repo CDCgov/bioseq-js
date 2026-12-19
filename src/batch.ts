@@ -61,12 +61,13 @@ export function createAligner(fixed: Seq, options?: AlignerOptions): Aligner {
       return alignWith(
         fixedIsReference ? fixed : query,
         fixedIsReference ? query : fixed,
-        optsOrScore,
+        optsOrScore ? { ...base, ...optsOrScore } : base,
       ) as Alignment | null;
     },
     alignMany(queries: readonly Seq[], batchOpts?: AlignOptions): Array<Alignment | null> {
+      const opts = batchOpts ? { ...base, ...batchOpts } : base;
       return queries.map(
-        (q) => alignWith(fixedIsReference ? fixed : q, fixedIsReference ? q : fixed, batchOpts) as Alignment | null,
+        (q) => alignWith(fixedIsReference ? fixed : q, fixedIsReference ? q : fixed, opts) as Alignment | null,
       );
     },
   };

@@ -56,11 +56,19 @@ export interface BeAlignOptions extends AlignOptions {
  * Named bealign variants that set `output` and/or penalty defaults in one step.
  * - `pairwise`: cawlign `pairwise` semantics (default), insertions retained.
  * - `refmap`: cawlign `refmap` semantics, insertions dropped from the output.
+ *
+ * `output` only affects the `fixed` flag handed to `cigar2gaps`; the CIGAR
+ * always contains the insertions. Use `bealignOutput(options)` to resolve it.
  */
 export const bealignVariants = {
   pairwise: { output: "pairwise" } as const,
   refmap: { output: "refmap" } as const,
 };
+
+/** Resolve the `output` mode of bealign options, defaulting to `"pairwise"`. */
+export function bealignOutput(options: BeAlignOptions): "pairwise" | "refmap" {
+  return options.output ?? "pairwise";
+}
 
 /**
  * Align `query` to `reference` with bealign's algorithm: affine gaps plus a
@@ -135,6 +143,13 @@ export function bealign(
   const H = (integerScores ? scratch : (scratch as Float64Array)).subarray(0, size);
   const D = (integerScores ? scratch : (scratch as Float64Array)).subarray(size, 2 * size);
   const I = (integerScores ? scratch : (scratch as Float64Array)).subarray(2 * size, 3 * size);
+  // The scratch buffers are reused across calls and may be larger than this
+  // call's grid (a previous, bigger alignment grew them). Stale cells from the
+  // previous layout would be read by the DP's up/up-left predecessors, so zero
+  // the whole H/D/I region each pass rather than only row 0.
+  H.fill(0);
+  D.fill(0);
+  I.fill(0);
 
   // A residue at index k is inside a homopolymer if the two residues before it are
   // identical to it (runs of three or more).

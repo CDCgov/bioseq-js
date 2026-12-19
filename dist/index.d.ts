@@ -223,6 +223,9 @@ interface BeAlignOptions extends AlignOptions {
  * Named bealign variants that set `output` and/or penalty defaults in one step.
  * - `pairwise`: cawlign `pairwise` semantics (default), insertions retained.
  * - `refmap`: cawlign `refmap` semantics, insertions dropped from the output.
+ *
+ * `output` only affects the `fixed` flag handed to `cigar2gaps`; the CIGAR
+ * always contains the insertions. Use `bealignOutput(options)` to resolve it.
  */
 declare const bealignVariants: {
     pairwise: {
@@ -232,6 +235,8 @@ declare const bealignVariants: {
         readonly output: "refmap";
     };
 };
+/** Resolve the `output` mode of bealign options, defaulting to `"pairwise"`. */
+declare function bealignOutput(options: BeAlignOptions): "pairwise" | "refmap";
 /**
  * Align `query` to `reference` with bealign's algorithm: affine gaps plus a
  * homopolymer (miscall) penalty, local by default.
@@ -332,7 +337,7 @@ declare function seed(reference: Seq$3, query: Seq$3, options?: SeedOptions): Se
  *
  * The seeds are used to restrict the band around the diagonal; the actual
  * alignment is still a full DP pass, but the band is much tighter when seeds
- * are dense. Returns `null` when no seeds are found and `scoreOnly` is false.
+ * are dense. Returns `null` when fewer than `minSeeds` seeds are found.
  */
 declare function alignSeeded(reference: Seq$3, query: Seq$3, options?: AlignOptions & SeedOptions & {
     scoreOnly?: false;
@@ -479,5 +484,5 @@ declare function bsg_enc_seq(seq: string, table?: AlphabetTable): number[];
  */
 declare function gen_query_profile(seq: Seq, matrix: readonly [number, number] | ScoreMatrix, table?: AlphabetTable | number | null): number[][] | null;
 
-export { BLOSUM45, BLOSUM62, BLOSUM80, CIGAR_OPS, PAM250, aa24, aac, align, alignMany, alignParallel, alignSeeded, alignWasm, alignWith, alignmentStats, alphabetSize, alphabetSizeOf, bealign, bealignVariants, bsg_enc_seq, cigar2gaps, cigar2str, createAligner, createAlphabet, createWasmBackend, createWorkerPool, encode, genIdentityMatrix, genScoreMatrix, gen_query_profile, gen_score_matrix, makeAlphabetMap, makeIntArray, matrices, nac, nt5, reverseComplement, seed, str2cigar };
+export { BLOSUM45, BLOSUM62, BLOSUM80, CIGAR_OPS, PAM250, aa24, aac, align, alignMany, alignParallel, alignSeeded, alignWasm, alignWith, alignmentStats, alphabetSize, alphabetSizeOf, bealign, bealignOutput, bealignVariants, bsg_enc_seq, cigar2gaps, cigar2str, createAligner, createAlphabet, createWasmBackend, createWorkerPool, encode, genIdentityMatrix, genScoreMatrix, gen_query_profile, gen_score_matrix, makeAlphabetMap, makeIntArray, matrices, nac, nt5, reverseComplement, seed, str2cigar };
 export type { AlignMode, AlignOptions, Aligner, AlignerOptions, Alignment, AlignmentScore, AlignmentStats, AlphabetTable, BeAlignOptions, ScoreMatrix, Seed, SeedOptions, WasmBackend, WasmBackendOptions, WorkerLike, WorkerPool, WorkerPoolOptions, WorkerResult, WorkerTask };

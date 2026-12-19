@@ -32,7 +32,7 @@ export {
 } from "./alphabet";
 export { alphabetSizeOf, createAlphabet } from "./alphabet-user";
 export { type Aligner, type AlignerOptions, alignMany, createAligner } from "./batch";
-export { type BeAlignOptions, bealign, bealignVariants } from "./bealign";
+export { type BeAlignOptions, bealign, bealignOutput, bealignVariants } from "./bealign";
 export {
   type AlignmentStats,
   alignmentStats,

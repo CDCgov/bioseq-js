@@ -52,4 +52,16 @@ describe("batch alignment (#11)", () => {
     expect(aligner.align("ACGT")).toEqual(align("ACGT", fixed));
     expect(aligner.length).toBe(fixed.length);
   });
+
+  it("applies stored options to align and alignMany", () => {
+    const opts = { mode: "global" as const, gap: [2, 1] as const };
+    const aligner = createAligner(ref, opts);
+    expect(aligner.align("ACGT")).toEqual(align(ref, "ACGT", opts));
+    expect(aligner.alignMany(["ACGT"])).toEqual(alignMany(ref, ["ACGT"], opts));
+  });
+
+  it("per-call options override stored options", () => {
+    const aligner = createAligner(ref, { mode: "global" });
+    expect(aligner.align("ACGT", { mode: "local" })).toEqual(align(ref, "ACGT", { mode: "local" }));
+  });
 });

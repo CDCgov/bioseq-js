@@ -316,4 +316,11 @@ describe("input handling", () => {
   it("strand - returns null when nothing positive", () => {
     expect(align("AAAA", "CCCC", { strand: "-" })).toBeNull();
   });
+  it("strand - reverse-complements pre-encoded queries too", () => {
+    // A pre-encoded query is reverse-complemented in place, not passed through as-is.
+    const ref = "ACGTTTACG";
+    const q = [1, 2, 3, 0, 0]; // CGTAA in nt5 (C=1,G=2,T=3,A=0)
+    expect(align(ref, q, { strand: "-" })!.score).toBe(5);
+    expect(align(ref, q, { strand: "+" })!.score).toBe(3);
+  });
 });
