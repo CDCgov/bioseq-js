@@ -59,6 +59,15 @@ describe("global", () => {
       expect(rescore(ref, query, linear, subFn(1, -1), 1, 1)).toBe(linear.score);
     }
   });
+  it("linear traceback works for semiglobal mode", () => {
+    const ref = "TTTTGATTACATTTT";
+    const query = "GATTACA";
+    const linear = align(ref, query, { mode: "semiglobal", gap: [1, 1], traceback: "linear" })!;
+    const quadratic = align(ref, query, { mode: "semiglobal", gap: [1, 1] })!;
+    expect(linear.score).toBe(quadratic.score);
+    // The linear traceback for semiglobal may produce a different CIGAR but same score.
+    expect(linear.score).toBe(7);
+  });
   it("empty vs empty", () => {
     const r = align("", "", { mode: "global" })!;
     expect(r.score).toBe(0);
@@ -287,5 +296,24 @@ describe("input handling", () => {
   });
   it("gap signs are ignored", () => {
     expect(align("ACGTTGCA", "ACGTGCA", { gap: [-3, -1] })).toEqual(align("ACGTTGCA", "ACGTGCA", { gap: [3, 1] }));
+  });
+  it("splice mode treats GT-AG boundaries as low-cost gaps", () => {
+    const ref = "AAACGTGTTTTCAGTTTTCGT";
+    const q = "AAACGTTTTCGT";
+    const splice = align(ref, q, { mode: "splice", gap: [5, 1] })!;
+    const local = align(ref, q, { mode: "local", gap: [5, 1] })!;
+    expect(splice.score).toBeGreaterThanOrEqual(local.score);
+    expect(splice.refStart).toBe(0);
+  });
+  it("strand both picks the better strand", () => {
+    const ref = "ACGTTTACG";
+    const q = "CGTAA";
+    const both = align(ref, q, { strand: "both" })!;
+    const plus = align(ref, q, { strand: "+" })!;
+    const minus = align(ref, q, { strand: "-" })!;
+    expect(both.score).toBe(Math.max(plus.score, minus.score));
+  });
+  it("strand - returns null when nothing positive", () => {
+    expect(align("AAAA", "CCCC", { strand: "-" })).toBeNull();
   });
 });
