@@ -51,6 +51,7 @@ export {
   alignParallel,
   createWorkerPool,
 } from "./worker";
+export { type WasmBackend, type WasmBackendOptions, alignWasm, createWasmBackend } from "./wasm";
 export { BLOSUM62, BLOSUM80, BLOSUM45, PAM250, matrices } from "./matrices";
 
 type Seq = string | ArrayLike<number>;
