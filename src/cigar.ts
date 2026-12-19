@@ -31,6 +31,15 @@ export function cigarPush(cigar: number[], op: number, len: number): void {
   else cigar[last] += len << 4;
 }
 
+/**
+ * A CIGAR builder that merges consecutive runs of the same operation, the
+ * `push(op, len)` closure both aligners' tracebacks use.
+ */
+export function cigarBuilder(): (op: number, len: number) => void {
+  const cigar: number[] = [];
+  return (op, len) => cigarPush(cigar, op, len);
+}
+
 /** Parse a CIGAR string (e.g. `"5M2I4M"`) into the packed numeric form. */
 export function str2cigar(str: string): number[] {
   const out: number[] = [];
