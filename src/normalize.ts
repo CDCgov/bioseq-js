@@ -2,8 +2,8 @@
 // can be unit-tested in isolation and so every algorithm has a single place to
 // resolve and validate its options before the DP loop runs.
 
-import { type AlphabetTable, alphabetSize, encode, nt5 } from "./alphabet";
 import { type AlignMode, type AlignOptions, genScoreMatrix, type ScoreMatrix } from "./align";
+import { type AlphabetTable, alphabetSize, encode, nt5 } from "./alphabet";
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
 export type Seq = string | ArrayLike<number>;

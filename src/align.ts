@@ -1,5 +1,5 @@
-import { type AlphabetTable } from "./alphabet";
-import { cigarPush, CIGAR_DEL, CIGAR_INS, CIGAR_MATCH, CIGAR_SOFT_CLIP } from "./cigar";
+import type { AlphabetTable } from "./alphabet";
+import { CIGAR_DEL, CIGAR_INS, CIGAR_MATCH, CIGAR_SOFT_CLIP, cigarPush } from "./cigar";
 import { grow, normalizeAlign } from "./normalize";
 
 /**

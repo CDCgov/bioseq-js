@@ -17,7 +17,7 @@
 // - Output is in reference coordinates with insertions retained (cawlign's `pairwise`
 //   semantics); pass `fixed: true` to drop insertions (`refmap` semantics).
 
-import { type Alignment, type AlignOptions, type ScoreMatrix } from "./align";
+import type { Alignment, AlignOptions, ScoreMatrix } from "./align";
 import { cigarPush } from "./cigar";
 import { normalizeAlign } from "./normalize";
 
