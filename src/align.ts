@@ -1,4 +1,4 @@
-import type { AlphabetTable } from "./alphabet";
+import { type AlphabetTable, nac, nt5, reverseComplement } from "./alphabet";
 import { CIGAR_DEL, CIGAR_INS, CIGAR_MATCH, CIGAR_SOFT_CLIP, cigarPush } from "./cigar";
 import { grow, normalizeAlign } from "./normalize";
 
@@ -46,6 +46,13 @@ export interface AlignOptions {
    * than the running maximum. Only applies to `mode: "local"`. Default: no cutoff.
    */
   zDrop?: number;
+  /**
+   * Align the query against both strands: `"+"` (default) aligns the query as
+   * given, `"-"` aligns its reverse complement, and `"both"` aligns both and
+   * returns the better result with a `strand` field. Only valid with a
+   * nucleotide table (`nt5`/`nac`); errors with a protein table.
+   */
+  strand?: "+" | "-" | "both";
 }
 
 /** Coordinates are 0-based, end-exclusive. */
@@ -62,6 +69,8 @@ export interface Alignment extends AlignmentScore {
   CIGAR: number[];
   refStart: number;
   queryStart: number;
+  /** Strand the query was aligned on; `"+"` by default, `"-"` for reverse complement. */
+  strand?: "+" | "-";
 }
 
 type Seq = string | ArrayLike<number>;
@@ -112,6 +121,23 @@ export function alignWith(
 ): AlignmentScore | null;
 export function alignWith(reference: Seq, query: Seq, options?: AlignOptions): Alignment | null;
 export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}): Alignment | AlignmentScore | null {
+  const strand = options.strand ?? "+";
+  if (strand === "both" || strand === "-") {
+    if (options.table === undefined || options.table === nt5 || options.table === nac) {
+      // Nucleotide table: "-" aligns the reverse complement, "both" picks the better.
+      const rc = typeof query === "string" ? reverseComplement(query) : query;
+      if (strand === "-") {
+        const minus = alignWith(reference, rc, { ...options, strand: "+" });
+        return minus === null ? null : { ...minus, strand: "-" };
+      }
+      const plus = alignWith(reference, query, { ...options, strand: "+" });
+      const minus = alignWith(reference, rc, { ...options, strand: "+" });
+      if (plus === null) return minus;
+      if (minus === null) return plus;
+      return minus.score > plus.score ? minus : plus;
+    }
+    throw new TypeError("strand is only valid with a nucleotide table (nt5/nac)");
+  }
   const {
     t,
     q,

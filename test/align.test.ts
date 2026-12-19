@@ -251,6 +251,16 @@ describe("input handling", () => {
     // The splice result spans the intron (starts at the donor), unlike local.
     expect(splice.refStart).toBe(0);
   });
+  it("aligns the reverse complement with strand", () => {
+    const ref = "ACGTTTACG";
+    const q = "CGTAA"; // reverse complement of TTACG, a reference substring
+    expect(align(ref, q, { strand: "+" })!.score).toBe(3);
+    expect(align(ref, q, { strand: "-" })!.score).toBe(5);
+    expect(align(ref, q, { strand: "-" })!.strand).toBe("-");
+    expect(align(ref, q, { strand: "both" })!.score).toBe(5);
+    // strand is invalid with a protein table.
+    expect(() => align("ARN", "ARN", { strand: "-", table: aa24 })).toThrow(TypeError);
+  });
   it("accepts pre-encoded sequences", () => {
     expect(align([0, 1, 2, 3], [1, 2])).toEqual(align("ACGT", "CG"));
   });
