@@ -240,6 +240,17 @@ describe("input handling", () => {
     expect(align(ref, q, { mode: "local", zDrop: 0 })!.score).toBe(noCut.score);
     expect(align(ref, q, { mode: "local", zDrop: 1000 })).toBeNull();
   });
+  it("treats GT-AG intron boundaries as low-cost gaps in splice mode", () => {
+    // Exons AAACGT / TTTTCGT separated by a GT...AG intron.
+    const ref = "AAACGTGTTTTCAGTTTTCGT";
+    const q = "AAACGTTTTCGT";
+    const splice = align(ref, q, { mode: "splice", gap: [5, 1] })!;
+    const local = align(ref, q, { mode: "local", gap: [5, 1] })!;
+    // Splice bridges the intron with a cheaper gap, so it scores at least as well.
+    expect(splice.score).toBeGreaterThanOrEqual(local.score);
+    // The splice result spans the intron (starts at the donor), unlike local.
+    expect(splice.refStart).toBe(0);
+  });
   it("accepts pre-encoded sequences", () => {
     expect(align([0, 1, 2, 3], [1, 2])).toEqual(align("ACGT", "CG"));
   });

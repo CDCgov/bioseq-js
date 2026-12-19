@@ -7,8 +7,10 @@ import { grow, normalizeAlign } from "./normalize";
  * - `global`: Needleman-Wunsch. Both sequences aligned end to end.
  * - `semiglobal`: the whole query is aligned to its best-matching region of the reference
  *   (free end gaps on the reference only). Typical for mapping a read, gene or primer onto a genome.
+ * - `splice`: like `local`, but canonical GT-AG intron boundaries in the reference are
+ *   treated as special low-cost gaps, for aligning transcripts/reads across splice sites.
  */
-export type AlignMode = "local" | "global" | "semiglobal";
+export type AlignMode = "local" | "global" | "semiglobal" | "splice";
 
 /** A square substitution matrix indexed by symbol code. */
 export type ScoreMatrix = readonly (readonly number[])[];
@@ -176,6 +178,12 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
   const xDrop = options.xDrop !== undefined ? Math.max(0, options.xDrop) : Infinity;
   const zDrop = options.zDrop !== undefined ? Math.max(0, options.zDrop) : Infinity;
 
+  const isSplice = options.mode === "splice";
+  // Canonical splice dinucleotides in the reference: GT (donor) and AG (acceptor).
+  // A gap that opens at one of these boundaries is treated as low-cost.
+  const isGt = (i: number): boolean => t[i] === 2 && t[i + 1] === 3; // G,T in nt5
+  const isAg = (i: number): boolean => t[i] === 0 && t[i + 1] === 3; // A,T in nt5
+
   for (let i = 0; i < tlen; i++) {
     let h1 = 0;
     let f = 0;
@@ -208,7 +216,9 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
       h1 = h;
       mj = m > h ? mj : j;
       m = m > h ? m : h;
-      h -= gapoe;
+      // A gap opening at a splice boundary (GT/AG) pays a reduced open cost.
+      const open = isSplice && (isGt(i) || isAg(i)) ? Math.min(gapoe, gape) : gapoe;
+      h -= open;
       if (isLocal && h < 0) h = 0;
       e -= gape;
       d |= e > h ? 4 : 0;

@@ -28,6 +28,7 @@ export interface ResolvedAlign {
   mode: AlignMode;
   isLocal: boolean;
   isSemi: boolean;
+  isSplice: boolean;
   scoreOnly: boolean;
 }
 
@@ -94,7 +95,8 @@ export function checkCodes(s: ArrayLike<number>, n: number, what: string): void 
  */
 export function normalizeAlign(reference: Seq, query: Seq, options: AlignOptions = {}): ResolvedAlign {
   const mode = options.mode ?? "local";
-  if (mode !== "local" && mode !== "global" && mode !== "semiglobal") throw new TypeError(`Unknown mode: ${mode}`);
+  if (mode !== "local" && mode !== "global" && mode !== "semiglobal" && mode !== "splice")
+    throw new TypeError(`Unknown mode: ${mode}`);
   const table = options.table ?? nt5;
 
   const t = typeof reference === "string" ? encode(reference, table) : reference;
@@ -120,8 +122,9 @@ export function normalizeAlign(reference: Seq, query: Seq, options: AlignOptions
     gapExtend,
     band: resolveBand(options.band, tlen, qlen),
     mode,
-    isLocal: mode === "local",
+    isLocal: mode === "local" || mode === "splice",
     isSemi: mode === "semiglobal",
+    isSplice: mode === "splice",
     scoreOnly: options.scoreOnly === true,
   };
 }
