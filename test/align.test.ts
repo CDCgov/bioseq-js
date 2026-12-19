@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { aa24, align, alignWith, BLOSUM62, cigar2str, nac } from "../src/index";
 import { legacy, rescore, scoring, seqPair, subFn } from "./helpers";
