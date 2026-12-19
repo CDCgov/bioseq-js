@@ -44,6 +44,11 @@ describe("cigar2gaps", () => {
   it("treats = and X like M", () => {
     expect(cigar2gaps("ACGT", "AGGT", 0, packed("1=1X2="))).toEqual(["ACGT", "AGGT"]);
   });
+  it("drops insertions but keeps deletions and clips in fixed mode", () => {
+    // 2S 3M 1I 1D 2M: fixed drops the I, keeps D gaps and skips S.
+    // ref=ACGTACGT, qry=ACGTTTACGT (query has an extra T at position 4).
+    expect(cigar2gaps("ACGTACGT", "ACGTTTACGT", 0, packed("2S3M1I1D2M"), true)).toEqual(["ACGTAC", "GTT-AC"]);
+  });
 });
 
 describe("alignmentStats", () => {

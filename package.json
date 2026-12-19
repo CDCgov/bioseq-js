@@ -29,6 +29,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "lint": "biome check .",
     "format": "biome check --write .",
     "bench": "node bench/bench.js",
@@ -58,6 +59,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "^5.0.1",
     "tinybench": "^6.2.5",
     "tsup": "^9.0.0",

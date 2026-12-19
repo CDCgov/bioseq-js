@@ -165,6 +165,13 @@ describe("scoreOnly", () => {
     const r = align("ATAGCTAGCTAGCATAAGC", "AGCTAcCGCAT", { scoreOnly: true })!;
     expect(r).toEqual({ score: 6, refEnd: 15, queryEnd: 11 });
   });
+  it("throws RangeError when the traceback matrix would overflow", () => {
+    // 2^31 cells: e.g. 100000 x 21475. The check runs before the DP, so
+    // this throws immediately without computing the matrix.
+    const ref = "A".repeat(100000);
+    const qry = "C".repeat(21475);
+    expect(() => align(ref, qry)).toThrow(RangeError);
+  });
 });
 
 describe("protein alignment", () => {

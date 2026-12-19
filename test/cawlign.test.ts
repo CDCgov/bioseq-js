@@ -79,7 +79,7 @@ const skip = !cawlignAvailable();
 
 describe("bealign vs cawlign", { skip }, () => {
   for (const n of [1000, 5000, 10000]) {
-    it(`agrees with cawlign on score at ${n}bp`, () => {
+    it(`agrees with cawlign on score at ${n}bp`, { timeout: 30000 }, () => {
       const ref = makeDna(n, 1);
       const qry = mutate(ref, 7);
       const refFile = join(tmpdir(), `cawlign-ref-${n}-${process.pid}.fa`);
