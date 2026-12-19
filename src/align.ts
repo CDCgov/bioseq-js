@@ -78,6 +78,16 @@ export function genScoreMatrix(n: number, match: number, mismatch: number): numb
 }
 
 /**
+ * Identity (exact-match) scoring: a match scores `match` (default 1) and any
+ * mismatch scores `mismatch` (default 0), so only symbol identity counts and
+ * substitutions are free. Useful for diagonal/exact-match alignment and for
+ * comparing encoded streams without hand-building a matrix.
+ */
+export function genIdentityMatrix(match = 1, mismatch = 0): (n: number) => number[][] {
+  return (n: number) => genScoreMatrix(n, match, mismatch);
+}
+
+/**
  * Pairwise alignment with affine gap penalties.
  *
  * Returns `null` for a local alignment when no positive-scoring alignment exists.

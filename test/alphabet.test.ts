@@ -10,6 +10,7 @@ import {
   gen_query_profile,
   gen_score_matrix,
   genScoreMatrix,
+  genIdentityMatrix,
   makeAlphabetMap,
   makeIntArray,
   nac,
@@ -141,5 +142,18 @@ describe("genScoreMatrix and legacy helpers", () => {
   });
   it("gen_query_profile returns null for a pair with no table", () => {
     expect(gen_query_profile("ACGT", [1, -1])).toBeNull();
+  });
+  it("genIdentityMatrix scores only exact matches", () => {
+    const m = genIdentityMatrix();
+    expect(m(3)).toEqual([
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 0],
+    ]);
+    expect(genIdentityMatrix(2, -1)(3)).toEqual([
+      [2, -1, 0],
+      [-1, 2, 0],
+      [0, 0, 0],
+    ]);
   });
 });

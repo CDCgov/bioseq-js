@@ -3,6 +3,7 @@ import {
   type AlignmentScore,
   type AlignOptions,
   alignWith,
+  genIdentityMatrix,
   genScoreMatrix,
   type ScoreMatrix,
 } from "./align";
@@ -14,6 +15,7 @@ export {
   type AlignmentScore,
   type AlignOptions,
   alignWith,
+  genIdentityMatrix,
   genScoreMatrix,
   type ScoreMatrix,
 } from "./align";
