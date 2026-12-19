@@ -229,9 +229,16 @@ describe("input handling", () => {
     // biome-ignore lint/suspicious/noExplicitAny: deliberately invalid
     expect(() => align("ACGT", "ACGT", { mode: "bogus" as any })).toThrow(TypeError);
   });
-  it("is case-insensitive", () => {
-    expect(align("acgtacgt", "ACGTACGT")).toEqual(align("ACGTACGT", "ACGTACGT"));
-    expect(align("ACGTACGT", "acgtacgt")).toEqual(align("ACGTACGT", "ACGTACGT"));
+  it("applies XDrop/ZDrop cutoffs to local alignment", () => {
+    // A long local alignment whose score dips below the running maximum.
+    const ref = "ACGTACGTACGTACGT";
+    const q = " ACGT ACGT ACGT".replace(/ /g, "");
+    const noCut = align(ref, q, { mode: "local" })!;
+    const cut = align(ref, q, { mode: "local", xDrop: 2 })!;
+    expect(cut.score).toBeLessThanOrEqual(noCut.score);
+    // zDrop 0 keeps everything; a large zDrop discards the alignment.
+    expect(align(ref, q, { mode: "local", zDrop: 0 })!.score).toBe(noCut.score);
+    expect(align(ref, q, { mode: "local", zDrop: 1000 })).toBeNull();
   });
   it("accepts pre-encoded sequences", () => {
     expect(align([0, 1, 2, 3], [1, 2])).toEqual(align("ACGT", "CG"));

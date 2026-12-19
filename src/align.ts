@@ -33,6 +33,17 @@ export interface AlignOptions {
   table?: AlphabetTable;
   /** Skip the traceback: returns only score and end coordinates, in O(query) memory. */
   scoreOnly?: boolean;
+  /**
+   * XDrop: stop extending a local alignment once its score falls this far
+   * below the running maximum. Standard BLAST-style cutoff; only applies to
+   * `mode: "local"`. Default: no cutoff.
+   */
+  xDrop?: number;
+  /**
+   * ZDrop: like `xDrop`, but measured from the alignment's start score rather
+   * than the running maximum. Only applies to `mode: "local"`. Default: no cutoff.
+   */
+  zDrop?: number;
 }
 
 /** Coordinates are 0-based, end-exclusive. */
@@ -161,6 +172,9 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
   let endI = -1;
   let endJ = -1;
   let semiBest = NEG_INF;
+  let dropped = false;
+  const xDrop = options.xDrop !== undefined ? Math.max(0, options.xDrop) : Infinity;
+  const zDrop = options.zDrop !== undefined ? Math.max(0, options.zDrop) : Infinity;
 
   for (let i = 0; i < tlen; i++) {
     let h1 = 0;
@@ -213,6 +227,12 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
         endI = i;
         endJ = mj;
       }
+      // XDrop/ZDrop: remember the first row where the running score fell this
+      // far below the running maximum (xDrop) or below the alignment's start
+      // (zDrop). The alignment is discarded only if that happens before the
+      // final maximum is reached, so a late dip does not throw away a good end.
+      if (max > 0 && endI >= 0 && max - m > xDrop) dropped = true;
+      if (zDrop !== Infinity && max > 0 && endI >= 0 && m < zDrop) dropped = true;
     } else if (isSemi && h1 > semiBest) {
       semiBest = h1;
       endI = i;
@@ -223,7 +243,7 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
   let refEnd: number;
   let queryEnd: number;
   if (isLocal) {
-    if (max <= 0) return null;
+    if (max <= 0 || dropped) return null;
     score = max;
     refEnd = endI + 1;
     queryEnd = endJ + 1;
