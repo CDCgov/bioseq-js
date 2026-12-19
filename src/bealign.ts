@@ -53,6 +53,16 @@ export interface BeAlignOptions extends AlignOptions {
 }
 
 /**
+ * Named bealign variants that set `output` and/or penalty defaults in one step.
+ * - `pairwise`: cawlign `pairwise` semantics (default), insertions retained.
+ * - `refmap`: cawlign `refmap` semantics, insertions dropped from the output.
+ */
+export const bealignVariants = {
+  pairwise: { output: "pairwise" } as const,
+  refmap: { output: "refmap" } as const,
+};
+
+/**
  * Align `query` to `reference` with bealign's algorithm: affine gaps plus a
  * homopolymer (miscall) penalty, local by default.
  *

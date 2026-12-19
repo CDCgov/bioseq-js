@@ -31,7 +31,7 @@ export {
   nt5,
   reverseComplement,
 } from "./alphabet";
-export { type BeAlignOptions, bealign } from "./bealign";
+export { type BeAlignOptions, bealign, bealignVariants } from "./bealign";
 export {
   type AlignmentStats,
   alignmentStats,
