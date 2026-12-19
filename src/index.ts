@@ -31,6 +31,7 @@ export {
   nt5,
   reverseComplement,
 } from "./alphabet";
+export { alphabetSizeOf, createAlphabet } from "./alphabet-user";
 export { type BeAlignOptions, bealign, bealignVariants } from "./bealign";
 export { type Aligner, type AlignerOptions, alignMany, createAligner } from "./batch";
 export {
