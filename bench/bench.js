@@ -1,8 +1,8 @@
 // Benchmarks for bioseq: new implementation (dist/index.js) vs the legacy 0.1.5 build.
 // Run with: npm run bench   (requires `npm run build` first so dist/ is current)
 
-import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -128,8 +128,14 @@ function rescoreCigar(ref, query, alignment, refStart = alignment.refStart ?? al
 function validateCigarResult(ref, query, alignment, gap = DNA_GAP) {
   const rescored = rescoreCigar(ref, query, alignment, alignment.refStart ?? alignment.position ?? 0, gap);
   assert.equal(rescored.score, alignment.score, "alignment CIGAR does not rescore to its reported score");
-  if (alignment.refEnd !== undefined) assert.equal(rescored.refEnd, alignment.refEnd, "alignment CIGAR ends at wrong reference coordinate");
-  if (alignment.queryEnd !== undefined) assert.equal(rescored.queryConsumed + (alignment.queryStart ?? 0), alignment.queryEnd, "alignment CIGAR ends at wrong query coordinate");
+  if (alignment.refEnd !== undefined)
+    assert.equal(rescored.refEnd, alignment.refEnd, "alignment CIGAR ends at wrong reference coordinate");
+  if (alignment.queryEnd !== undefined)
+    assert.equal(
+      rescored.queryConsumed + (alignment.queryStart ?? 0),
+      alignment.queryEnd,
+      "alignment CIGAR ends at wrong query coordinate",
+    );
   assert(rescored.refConsumed <= ref.length);
   assert(rescored.queryConsumed <= query.length);
 }
@@ -155,9 +161,13 @@ function cawlignScore(refRow, qryRow) {
 
 function runCawlign(length) {
   if (!CAWLIGN) return null;
-  return execFileSync(CAWLIGN, ["-r", refFile(length), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(length)], {
-    encoding: "utf8",
-  });
+  return execFileSync(
+    CAWLIGN,
+    ["-r", refFile(length), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(length)],
+    {
+      encoding: "utf8",
+    },
+  );
 }
 
 function validateOutputs() {
@@ -180,7 +190,11 @@ function validateOutputs() {
       assert(lines.length >= 4, `unexpected cawlign pairwise output at ${length}bp`);
       const cawlignResult = cawlignScore(lines[1], lines[3]);
       const [bealignRef, bealignQuery] = bioseq.cigar2gaps(ref, query, bealignResult.refStart, bealignResult.CIGAR);
-      assert.equal(cawlignResult, cawlignScore(bealignRef, bealignQuery), `bealign/cawlign scores differ at ${length}bp`);
+      assert.equal(
+        cawlignResult,
+        cawlignScore(bealignRef, bealignQuery),
+        `bealign/cawlign scores differ at ${length}bp`,
+      );
     }
   }
   console.log("benchmark output validation passed");
