@@ -1,6 +1,6 @@
 {
   "name": "bioseq",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A fast, lightweight pairwise sequence aligner (Smith-Waterman, Needleman-Wunsch, semi-global) with affine gaps",
   "type": "module",
   "main": "./dist/index.cjs",

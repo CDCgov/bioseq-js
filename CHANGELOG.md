@@ -4,6 +4,43 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-19
+
+### Added
+
+- Batch alignment: `createAligner(fixed, options)` and `alignMany(reference,
+  queries, options)` precompute the query profile once and align many queries
+  against one fixed sequence.
+- k-mer seeding: `seed(reference, query, { k })` finds exact k-mer matches and
+  `alignSeeded` narrows the DP band before aligning.
+- Web Worker pool: `createWorkerPool({ size, factory })` and `alignParallel`
+  run alignments in parallel across workers, with an injectable factory.
+- WASM backend stub: `createWasmBackend` / `alignWasm` expose a stable API for
+  a future WASM DP kernel, falling back to the JS kernel for now.
+- User-defined alphabets: `createAlphabet(str, defaultVal)` builds a custom
+  encoding table; `alphabetSizeOf` reports its size.
+- Linear-space (Hirschberg) traceback for large global/semi-global alignments
+  (`traceback: "linear"`, chosen automatically above 16 Mi cells).
+- `splice` mode: canonical GT-AG intron boundaries are treated as low-cost gaps.
+- `strand` option (`"+"`/`"-"`/`"both"`) aligns the reverse complement.
+- `xDrop`/`zDrop` threshold filtering for local alignment.
+- `preset: "protein"` sets `aa24` + `BLOSUM62` + gap `[11, 1]` in one step.
+- Named bealign variants (`bealignVariants.pairwise` / `.refmap`) and
+  `bealignOutput`.
+- Substitution matrices `BLOSUM80`, `BLOSUM45` and `PAM250`; `genIdentityMatrix`.
+- `cigarBuilder` shared CIGAR run-merging helper.
+
+### Fixed
+
+- `createAligner` now applies its stored options to `align`/`alignMany`.
+- `alignSeeded` band no longer under-covers the sequences and honours an
+  explicit `band`; `seed` maxSeeds off-by-one and minSeeds enforcement fixed.
+- Worker pool default factory resolves `worker_threads` via `createRequire`.
+- `strand: "-"`/`"both"` reverse-complements pre-encoded (array) queries.
+- bealign zeroes its reused scratch buffers each pass, so stale cells from a
+  larger previous alignment no longer corrupt the DP.
+- `nac` ambiguity codes score as neutral rather than mismatches.
+
 ## [0.2.0] - 2026-11-19
 
 ### Added
