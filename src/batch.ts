@@ -11,10 +11,10 @@ export type Seq = string | ArrayLike<number>;
 /**
  * A reusable aligner for one fixed sequence.
  *
- * The query profile — the substitution matrix precomputed against every
- * position of the fixed sequence — is built once at construction, so each
- * subsequent alignment skips that step. Everything else (encoding, band
- * resolution, traceback) matches a single `alignWith` call exactly.
+ * The fixed sequence is encoded and validated once at construction, and the
+ * per-call option resolution (encoding, matrix, band, symbol codes) is done
+ * once as well, so each subsequent alignment skips that work. Everything else
+ * (query profile, DP, traceback) matches a single `alignWith` call exactly.
  */
 export interface Aligner {
   /** Align one query against the fixed sequence. */
@@ -77,7 +77,7 @@ export function createAligner(fixed: Seq, options?: AlignerOptions): Aligner {
  * Align many queries against one reference in a single call.
  *
  * Equivalent to `createAligner(reference, options).alignMany(queries)` but
- * without keeping the aligner around. The query profile is built once and
+ * without keeping the aligner around. Option resolution happens once and is
  * reused for every query.
  */
 export function alignMany(reference: Seq, queries: readonly Seq[], options?: AlignOptions): Array<Alignment | null> {

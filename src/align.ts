@@ -110,6 +110,7 @@ function complementCodes(q: ArrayLike<number>): Uint8Array {
 let scratchH: Int32Array | null = null;
 let scratchE: Int32Array | null = null;
 let scratchZ: Uint8Array | null = null;
+let scratchQP: Int32Array | null = null;
 
 /**
  * Build a square match/mismatch matrix. The last symbol code (the table's
@@ -183,7 +184,8 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
   } = normalizeAlign(reference, query, options);
 
   // Substitution matrix -> query profile qp[a * qlen + j] = S(a, q[j])
-  const qp = new Int32Array(nsym * qlen);
+  const qp = grow(scratchQP, nsym * qlen, (n) => new Int32Array(n));
+  scratchQP = qp;
   for (let a = 0; a < nsym; a++) {
     const row = matrix[a];
     for (let j = 0; j < qlen; j++) qp[a * qlen + j] = row[q[j]];
@@ -238,9 +240,14 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
 
   const isSplice = options.mode === "splice";
   // Canonical splice dinucleotides in the reference: GT (donor) and AG (acceptor).
-  // A gap that opens at one of these boundaries is treated as low-cost.
-  const isGt = (i: number): boolean => t[i] === 2 && t[i + 1] === 3; // G,T in nt5
-  const isAg = (i: number): boolean => t[i] === 0 && t[i + 1] === 3; // A,T in nt5
+  // A gap that opens at one of these boundaries is treated as low-cost. Computed
+  // once per row rather than re-evaluated per cell.
+  const spliceOpen = isSplice ? new Uint8Array(tlen) : null;
+  if (spliceOpen) {
+    for (let i = 0; i < tlen; i++) {
+      spliceOpen[i] = (t[i] === 2 && t[i + 1] === 3) || (t[i] === 0 && t[i + 1] === 3) ? 1 : 0;
+    }
+  }
 
   for (let i = 0; i < tlen; i++) {
     let h1 = 0;
@@ -275,7 +282,7 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
       mj = m > h ? mj : j;
       m = m > h ? m : h;
       // A gap opening at a splice boundary (GT/AG) pays a reduced open cost.
-      const open = isSplice && (isGt(i) || isAg(i)) ? Math.min(gapoe, gape) : gapoe;
+      const open = spliceOpen !== null && spliceOpen[i] ? Math.min(gapoe, gape) : gapoe;
       h -= open;
       if (isLocal && h < 0) h = 0;
       e -= gape;

@@ -146,15 +146,17 @@ export function bealign(
   // The scratch buffers are reused across calls and may be larger than this
   // call's grid (a previous, bigger alignment grew them). Stale cells from the
   // previous layout would be read by the DP's up/up-left predecessors, so zero
-  // the whole H/D/I region each pass rather than only row 0.
-  H.fill(0);
-  D.fill(0);
-  I.fill(0);
+  // the used H/D/I region each pass rather than only row 0.
+  H.fill(0, 0, size);
+  D.fill(0, 0, size);
+  I.fill(0, 0, size);
 
-  // A residue at index k is inside a homopolymer if the two residues before it are
-  // identical to it (runs of three or more).
-  const inHomopolymer = (seq: ArrayLike<number>, k: number): boolean =>
-    k >= 2 && seq[k] === seq[k - 1] && seq[k] === seq[k - 2];
+  // Precompute homopolymer membership (a residue inside a run of three or more
+  // identical residues) once per sequence, instead of calling a function per cell.
+  const tHom = new Uint8Array(tlen);
+  for (let k = 2; k < tlen; k++) tHom[k] = t[k] === t[k - 1] && t[k] === t[k - 2] ? 1 : 0;
+  const qHom = new Uint8Array(qlen);
+  for (let k = 2; k < qlen; k++) qHom[k] = q[k] === q[k - 1] && q[k] === q[k - 2] ? 1 : 0;
 
   let best = 0;
   let bestI = 0;
@@ -191,8 +193,8 @@ export function bealign(
       if (ins > score) score = ins;
       // homopolymer miscall: a gap that wins the cell and falls inside a
       // homopolymer run pays the extra penalty
-      if (score === d && d > m && inHomopolymer(t, i)) score -= miscall;
-      if (score === ins && ins > m && ins >= d && inHomopolymer(q, j)) score -= miscall;
+      if (score === d && d > m && tHom[i]) score -= miscall;
+      if (score === ins && ins > m && ins >= d && qHom[j]) score -= miscall;
       H[cur] = score;
       D[cur] = d;
       I[cur] = ins;
