@@ -62,7 +62,11 @@ let scratchH: Int32Array | null = null;
 let scratchE: Int32Array | null = null;
 let scratchZ: Uint8Array | null = null;
 
-/** Build a square match/mismatch matrix; the last symbol (ambiguous/unknown) scores 0 against everything. */
+/**
+ * Build a square match/mismatch matrix. The last symbol code (the table's
+ * ambiguous/unknown symbol, e.g. `N` in `nac`) scores 0 against everything,
+ * including itself, so ambiguity codes are neutral rather than mismatches.
+ */
 export function genScoreMatrix(n: number, match: number, mismatch: number): number[][] {
   const b = mismatch > 0 ? -mismatch : mismatch;
   const m: number[][] = [];

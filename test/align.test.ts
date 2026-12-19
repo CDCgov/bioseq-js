@@ -214,6 +214,14 @@ describe("matrix / table mismatches", () => {
     // '*' encodes to 23 with aa24, outside a 1x1 matrix
     expect(() => align("ACGT*", "ACGT", { table: aa24, matrix: [[1]] })).toThrow(RangeError);
   });
+  it("scores nac ambiguity codes as neutral, not mismatches (#5)", () => {
+    // Ambiguity codes (R, Y, ..., N) are neutral (0) against any base with nac.
+    expect(align("ACGTA", "ACGTA", { mode: "global", table: nac })!.score).toBe(5);
+    expect(align("ACGTN", "ACGTA", { mode: "global", table: nac })!.score).toBe(4);
+    expect(align("ACGTR", "ACGTA", { mode: "global", table: nac })!.score).toBe(4);
+    // nt5 keeps its neutral unknown too.
+    expect(align("ACGTN", "ACGTA", { mode: "global" })!.score).toBe(4);
+  });
 });
 
 describe("input handling", () => {

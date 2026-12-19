@@ -3,7 +3,7 @@
 // resolve and validate its options before the DP loop runs.
 
 import { type AlignMode, type AlignOptions, genScoreMatrix, type ScoreMatrix } from "./align";
-import { type AlphabetTable, alphabetSize, encode, nt5 } from "./alphabet";
+import { type AlphabetTable, alphabetSize, encode, nac, nt5 } from "./alphabet";
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
 export type Seq = string | ArrayLike<number>;
@@ -43,11 +43,21 @@ export function isPair(m: AlignOptions["matrix"]): m is readonly [number, number
   return m !== undefined && m.length === 2 && typeof m[0] === "number" && typeof m[1] === "number";
 }
 
-/** Resolve the substitution matrix: a pair expands to match/mismatch, else the given matrix or the default. */
+/**
+ * Resolve the substitution matrix: a pair expands to match/mismatch, else the
+ * given matrix or the default. With the `nac` table the ambiguity codes
+ * (R, Y, ..., N) score 0 against everything instead of full mismatches, so
+ * switching from `nt5` to `nac` never makes ambiguous bases score worse
+ * (CDCgov/bioseq-js#5). Partial-credit scoring is a separate concern (#6).
+ */
 export function resolveMatrix(matrix: AlignOptions["matrix"], table: AlphabetTable): ScoreMatrix {
-  return isPair(matrix)
-    ? genScoreMatrix(alphabetSize(table), matrix[0], matrix[1])
-    : (matrix ?? genScoreMatrix(alphabetSize(table), 1, -1));
+  if (isPair(matrix)) return genScoreMatrix(alphabetSize(table), matrix[0], matrix[1]);
+  if (matrix !== undefined) return matrix;
+  const n = alphabetSize(table);
+  const m = genScoreMatrix(n, 1, -1);
+  // nac ambiguity codes: neutral (0) against a different base, exact match still scores.
+  if (table === nac) for (let a = 0; a < 16; a++) for (let b = 0; b < n; b++) if (a !== b) m[a][b] = 0;
+  return m;
 }
 
 /** Widen a requested band to at least the length difference of the two sequences. */
