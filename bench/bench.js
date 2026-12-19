@@ -2,6 +2,7 @@
 // Run with: npm run bench   (requires `npm run build` first so dist/ is current)
 
 import { execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -87,6 +88,103 @@ if (CAWLIGN) {
 const DNA_MATRIX = [2, -3];
 const DNA_GAP = [5, 2];
 const LEGACY_GAP = [-5, -2]; // legacy 0.1.x expects negative gap penalties
+
+const DNA_SUB = (a, b) => (a === b ? 2 : -3);
+
+function rescoreCigar(ref, query, alignment, refStart = alignment.refStart ?? alignment.position ?? 0, gap = DNA_GAP) {
+  let r = refStart;
+  let q = alignment.queryStart ?? 0;
+  let score = 0;
+  let refConsumed = 0;
+  let queryConsumed = 0;
+
+  for (const packed of alignment.CIGAR) {
+    const op = "MIDNSHP=XB"[packed & 0xf];
+    const len = packed >>> 4;
+    if (op === "M") {
+      for (let i = 0; i < len; i++) score += DNA_SUB(ref[r + i], query[q + i]);
+      r += len;
+      q += len;
+      refConsumed += len;
+      queryConsumed += len;
+    } else if (op === "I") {
+      score -= gap[0] + gap[1] * len;
+      q += len;
+      queryConsumed += len;
+    } else if (op === "D") {
+      score -= gap[0] + gap[1] * len;
+      r += len;
+      refConsumed += len;
+    } else if (op === "S") {
+      q += len;
+      queryConsumed += len;
+    } else {
+      throw new Error(`unexpected benchmark CIGAR operation ${op}`);
+    }
+  }
+  return { score, refConsumed, queryConsumed, refEnd: r };
+}
+
+function validateCigarResult(ref, query, alignment, gap = DNA_GAP) {
+  const rescored = rescoreCigar(ref, query, alignment, alignment.refStart ?? alignment.position ?? 0, gap);
+  assert.equal(rescored.score, alignment.score, "alignment CIGAR does not rescore to its reported score");
+  if (alignment.refEnd !== undefined) assert.equal(rescored.refEnd, alignment.refEnd, "alignment CIGAR ends at wrong reference coordinate");
+  if (alignment.queryEnd !== undefined) assert.equal(rescored.queryConsumed + (alignment.queryStart ?? 0), alignment.queryEnd, "alignment CIGAR ends at wrong query coordinate");
+  assert(rescored.refConsumed <= ref.length);
+  assert(rescored.queryConsumed <= query.length);
+}
+
+function cawlignScore(refRow, qryRow) {
+  assert.equal(refRow.length, qryRow.length, "cawlign aligned rows have different lengths");
+  let score = 0;
+  let inGap = false;
+  for (let i = 0; i < refRow.length; i++) {
+    const refCh = refRow[i];
+    const qryCh = qryRow[i];
+    if (refCh === "-" || qryCh === "-") {
+      // Match cawlign/BioExt's affine gap convention used in cawlign.test.ts.
+      score -= inGap ? DNA_GAP[1] : DNA_GAP[0];
+      inGap = true;
+    } else {
+      score += DNA_SUB(refCh, qryCh);
+      inGap = false;
+    }
+  }
+  return score;
+}
+
+function runCawlign(length) {
+  if (!CAWLIGN) return null;
+  return execFileSync(CAWLIGN, ["-r", refFile(length), "-s", SCORE_FILE, "-l", "local", "-f", "pairwise", qryFile(length)], {
+    encoding: "utf8",
+  });
+}
+
+function validateOutputs() {
+  for (const length of [1000, 5000]) {
+    const ref = dna[length].ref;
+    const query = dna[length].qry;
+    const newResult = bioseq.align(ref, query, { mode: "local", matrix: DNA_MATRIX, gap: DNA_GAP });
+    const legacyResult = legacy.align(ref, query, true, DNA_MATRIX, LEGACY_GAP);
+    assert(newResult && legacyResult, `missing local alignment at ${length}bp`);
+    validateCigarResult(ref, query, newResult);
+    validateCigarResult(ref, query, legacyResult);
+    assert.equal(newResult.score, legacyResult.score, `new/legacy local scores differ at ${length}bp`);
+
+    const bealignResult = bioseq.bealign(ref, query, { matrix: DNA_MATRIX, gap: DNA_GAP });
+    assert(bealignResult, `missing bealign local alignment at ${length}bp`);
+    validateCigarResult(ref, query, bealignResult);
+
+    if (CAWLIGN) {
+      const lines = runCawlign(length).trim().split(/\r?\n/);
+      assert(lines.length >= 4, `unexpected cawlign pairwise output at ${length}bp`);
+      const cawlignResult = cawlignScore(lines[1], lines[3]);
+      const [bealignRef, bealignQuery] = bioseq.cigar2gaps(ref, query, bealignResult.refStart, bealignResult.CIGAR);
+      assert.equal(cawlignResult, cawlignScore(bealignRef, bealignQuery), `bealign/cawlign scores differ at ${length}bp`);
+    }
+  }
+  console.log("benchmark output validation passed");
+}
 
 const bench = new Bench({ warmup: true });
 
@@ -198,5 +296,6 @@ bench
   );
 
 console.log(`bioseq benchmarks (seed ${SEED}, Node ${process.version})`);
+validateOutputs();
 await bench.run();
 console.table(bench.table());
