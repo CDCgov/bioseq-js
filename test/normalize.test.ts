@@ -53,4 +53,11 @@ describe("normalizeAlign options", () => {
     const r = normalizeAlign("ARN", "ARN", { table: aa24 });
     expect(r.nsym).toBe(24);
   });
+
+  it("preset protein sets aa24 + BLOSUM62 + gap [11,1]", () => {
+    const r = normalizeAlign("ARN", "ARN", { preset: "protein" });
+    expect(r.nsym).toBe(24);
+    expect(r.gapOpen).toBe(11);
+    expect(r.gapExtend).toBe(1);
+  });
 });

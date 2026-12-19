@@ -3,7 +3,8 @@
 // resolve and validate its options before the DP loop runs.
 
 import { type AlignMode, type AlignOptions, genScoreMatrix, type ScoreMatrix } from "./align";
-import { type AlphabetTable, alphabetSize, encode, nac, nt5 } from "./alphabet";
+import { type AlphabetTable, alphabetSize, aa24, encode, nac, nt5 } from "./alphabet";
+import { BLOSUM62 } from "./matrices";
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
 export type Seq = string | ArrayLike<number>;
@@ -97,19 +98,23 @@ export function normalizeAlign(reference: Seq, query: Seq, options: AlignOptions
   const mode = options.mode ?? "local";
   if (mode !== "local" && mode !== "global" && mode !== "semiglobal" && mode !== "splice")
     throw new TypeError(`Unknown mode: ${mode}`);
-  const table = options.table ?? nt5;
+  // A preset sets table/matrix/gap together; explicit options win.
+  const preset = options.preset === "protein" ? { table: aa24, matrix: BLOSUM62, gap: [11, 1] as const } : {};
+  const table = options.table ?? preset.table ?? nt5;
+  const matrixOpt = options.matrix ?? preset.matrix;
+  const gapOpt = options.gap ?? preset.gap;
 
   const t = typeof reference === "string" ? encode(reference, table) : reference;
   const q = typeof query === "string" ? encode(query, table) : query;
   const tlen = t.length;
   const qlen = q.length;
 
-  const matrix = resolveMatrix(options.matrix, table);
+  const matrix = resolveMatrix(matrixOpt, table);
   const nsym = matrix.length;
   checkCodes(t, nsym, "Reference");
   checkCodes(q, nsym, "Query");
 
-  const [gapOpen, gapExtend] = absPair(options.gap);
+  const [gapOpen, gapExtend] = absPair(gapOpt);
 
   return {
     t,

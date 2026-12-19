@@ -53,6 +53,12 @@ export interface AlignOptions {
    * nucleotide table (`nt5`/`nac`); errors with a protein table.
    */
   strand?: "+" | "-" | "both";
+  /**
+   * A named preset that sets `table`, `matrix` and `gap` together. Explicit
+   * options override the preset. `"protein"` is BLASTP defaults: `aa24` +
+   * `BLOSUM62` + gap `[11, 1]`.
+   */
+  preset?: "protein";
 }
 
 /** Coordinates are 0-based, end-exclusive. */
