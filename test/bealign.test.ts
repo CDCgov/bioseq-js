@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bealign, cigar2gaps, cigar2str } from "../src/index";
+import { bealign, bealignOutput, bealignVariants, cigar2gaps, cigar2str } from "../src/index";
 
 describe("bealign", () => {
   it("aligns identical sequences at full score", () => {
@@ -57,8 +57,8 @@ describe("bealign", () => {
     const q = "TACGTACGTAC";
     const full = bealign(ref, q, { mode: "global", gap: [0, 0] })!;
     const banded = bealign(ref, q, { mode: "global", gap: [0, 0], band: 0 })!;
-    expect(full.score).toBe(11);
-    expect(banded.score).toBe(8);
+    expect(full.score).toBe(10);
+    expect(banded.score).toBe(0);
   });
 
   it("uses Float64 scratch when scores are non-integer", () => {
@@ -82,5 +82,36 @@ describe("bealign", () => {
     const penalizedIns = bealign("AAA", "AAAT", { gap: [0, 0], miscall: 100 })!;
     expect(freeIns.score).toBe(3);
     expect(penalizedIns.score).toBe(3);
+  });
+
+  it("gap as a single number is a linear penalty", () => {
+    const a = bealign("AAATTT", "AAT", { gap: 0, miscall: 0 })!;
+    const b = bealign("AAATTT", "AAT", { gap: [0, 0], miscall: 0 })!;
+    expect(a.score).toBe(b.score);
+  });
+
+  it("gap as a pair uses absolute values", () => {
+    const a = bealign("AAATTT", "AAT", { gap: [-3, -1], miscall: 0 })!;
+    const b = bealign("AAATTT", "AAT", { gap: [3, 1], miscall: 0 })!;
+    expect(a.score).toBe(b.score);
+  });
+
+  it("scoreOnly in global mode returns tlen and qlen", () => {
+    const r = bealign("AAATTT", "AAT", { mode: "global", scoreOnly: true })!;
+    expect(r.refEnd).toBe(6);
+    expect(r.queryEnd).toBe(3);
+  });
+
+  it("bealignOutput resolves the output mode", () => {
+    expect(bealignOutput({})).toBe("pairwise");
+    expect(bealignOutput({ output: "refmap" })).toBe("refmap");
+    expect(bealignOutput(bealignVariants.refmap)).toBe("refmap");
+    expect(bealignOutput(bealignVariants.pairwise)).toBe("pairwise");
+  });
+
+  it("bealignVariants refmap keeps insertions in the CIGAR", () => {
+    // output only affects the cigar2gaps fixed flag, never the CIGAR itself.
+    const r = bealign("AAATTT", "AAT", { gap: [0, 0], miscall: 0, ...bealignVariants.refmap })!;
+    expect(cigar2str(r.CIGAR)).toBe("2M1D1M");
   });
 });

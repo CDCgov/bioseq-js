@@ -93,8 +93,13 @@ align(reference, query, { mode, matrix, gap, band, table, scoreOnly });
 | `matrix`    | `[1, -1]`   | `[match, mismatch]` scores, or a full square substitution matrix indexed by symbol code (e.g. `BLOSUM62`). |
 | `gap`       | `[1, 1]`    | Affine gap penalties `[open, extend]`; a gap of length k costs `open + k * extend`. A single number is a linear gap penalty. Signs are ignored, so `[-1, -1]` works too. |
 | `band`      | unbanded    | Band width: only cells within this distance of the main diagonal are computed. Automatically widened to at least the length difference of the two sequences. Ignored for `semiglobal`. |
-| `table`     | `nt5`       | Encoding table mapping characters to symbol codes. Must match `matrix` (use `aa24` with `BLOSUM62`). |
+| `table`     | `nt5`       | Encoding table mapping characters to symbol codes. Must match `matrix` (use `aa24` with `BLOSUM62`). Build your own with `createAlphabet`. |
 | `scoreOnly` | `false`     | Skip the traceback and return only `score`, `refEnd` and `queryEnd`, using O(query) memory. |
+| `traceback` | `"quadratic"` | `"linear"` uses bounded-memory affine traceback for large global alignments. |
+| `xDrop`     | none        | Stop extending a local alignment once its score falls this far below the running maximum. Only applies to `mode: "local"`. |
+| `zDrop`     | none        | Like `xDrop`, but measured from the alignment's start score. Only applies to `mode: "local"`. |
+| `strand`    | `"+"`       | `"-"` aligns the reverse complement, `"both"` aligns both and returns the better with a `strand` field. Nucleotide tables only. |
+| `preset`    | none        | `"protein"` sets `table: aa24`, `matrix: BLOSUM62` and `gap: [11, 1]` together. Explicit options win. |
 
 The legacy positional signature from 0.1.x still works:
 `align(reference, query, is_local, matrix, gapsc, w, table)`.
@@ -107,6 +112,9 @@ The legacy positional signature from 0.1.x still works:
 - `semiglobal` - the whole query is aligned to its best-matching region of the
   reference; gaps at the ends of the reference are free. Typical for mapping a
   read, gene or primer onto a longer sequence.
+- `splice` - like `local`, but canonical GT-AG intron boundaries in the
+  reference are treated as low-cost gaps, for aligning transcripts across
+  splice sites.
 
 **Return value**
 
@@ -232,6 +240,74 @@ of a nucleotide string (IUPAC codes aware, case preserved).
 reverseComplement("ATGCN"); // "NGCAT"
 ```
 
+#### Custom alphabets
+
+`createAlphabet(str, defaultVal)` builds a 256-entry encoding table from any
+symbol string, so you can align with your own alphabet:
+
+```javascript
+import { align, createAlphabet } from "bioseq";
+
+const custom = createAlphabet("ACDEFGHIKLMNPQRSTVWY", 0);
+align(ref, query, { table: custom });
+```
+
+`alphabetSizeOf(table)` reports how many distinct symbol codes a table produces.
+
+#### Batch alignment
+
+`createAligner(fixed, options)` returns a reusable aligner with one side fixed;
+the query profile is built once and reused. `alignMany(reference, queries,
+options)` is the one-shot form.
+
+```javascript
+import { createAligner, alignMany } from "bioseq";
+
+const aligner = createAligner(genome, { mode: "semiglobal" });
+const results = aligner.alignMany(reads);
+
+const oneShot = alignMany(genome, reads, { mode: "semiglobal" });
+```
+
+#### k-mer seeding
+
+`seed(reference, query, { k })` finds exact k-mer matches; `alignSeeded` uses
+them to narrow the DP band before aligning.
+
+```javascript
+import { alignSeeded, seed } from "bioseq";
+
+const hits = seed(genome, read, { k: 8 });
+const aln = alignSeeded(genome, read, { k: 8, mode: "semiglobal" });
+```
+
+#### Web Worker pool
+
+`createWorkerPool({ size, factory })` runs alignments in parallel across Web
+Workers; `alignParallel(tasks, options)` is the one-shot form. The factory is
+injectable, so tests and bundlers can supply their own worker implementation.
+
+```javascript
+import { createWorkerPool } from "bioseq";
+
+const pool = createWorkerPool({ size: 4 });
+const results = await pool.submitAll(tasks);
+pool.terminate();
+```
+
+#### WASM backend
+
+`createWasmBackend()` returns a backend for the DP kernel. It is currently a
+stub that falls back to the pure-JS kernel; the API is stable so a real WASM
+module can be swapped in later.
+
+```javascript
+import { createWasmBackend } from "bioseq";
+
+const backend = createWasmBackend();
+const aln = backend.align(ref, query);
+```
+
 #### `bealign(reference, query, options?)`
 
 Aligns `query` to `reference` with bealign's algorithm: affine gaps plus a
@@ -262,6 +338,8 @@ code, because BioExt is GPL-3.0 and bioseq-js is Apache-2.0.
 
 Output is in reference coordinates with insertions retained (cawlign's `pairwise`
 semantics); pass `fixed: true` to `cigar2gaps` to drop insertions (`refmap`).
+`bealignVariants.pairwise` / `bealignVariants.refmap` set that output mode in
+one step, and `bealignOutput(options)` resolves it.
 
 ```javascript
 import { bealign, cigar2str } from "bioseq";

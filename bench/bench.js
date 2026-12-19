@@ -120,6 +120,17 @@ bench
     SLOW,
   )
   .add(
+    "new global linear traceback, 10kb",
+    () =>
+      bioseq.align(dna[10000].ref, dna[10000].qry, {
+        mode: "global",
+        matrix: DNA_MATRIX,
+        gap: DNA_GAP,
+        traceback: "linear",
+      }),
+    SLOW,
+  )
+  .add(
     "new local scoreOnly, 5kb",
     () =>
       bioseq.align(dna[5000].ref, dna[5000].qry, {

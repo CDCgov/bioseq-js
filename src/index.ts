@@ -14,6 +14,7 @@ export {
   type AlignmentScore,
   type AlignOptions,
   alignWith,
+  genIdentityMatrix,
   genScoreMatrix,
   type ScoreMatrix,
 } from "./align";
@@ -29,7 +30,9 @@ export {
   nt5,
   reverseComplement,
 } from "./alphabet";
-export { type BeAlignOptions, bealign } from "./bealign";
+export { alphabetSizeOf, createAlphabet } from "./alphabet-user";
+export { type Aligner, type AlignerOptions, alignMany, createAligner } from "./batch";
+export { type BeAlignOptions, bealign, bealignOutput, bealignVariants } from "./bealign";
 export {
   type AlignmentStats,
   alignmentStats,
@@ -38,7 +41,18 @@ export {
   cigar2str,
   str2cigar,
 } from "./cigar";
-export { BLOSUM62 } from "./matrices";
+export { BLOSUM45, BLOSUM62, BLOSUM80, matrices, PAM250 } from "./matrices";
+export { alignSeeded, type Seed, type SeedOptions, seed } from "./seed";
+export { alignWasm, createWasmBackend, type WasmBackend, type WasmBackendOptions } from "./wasm";
+export {
+  alignParallel,
+  createWorkerPool,
+  type WorkerLike,
+  type WorkerPool,
+  type WorkerPoolOptions,
+  type WorkerResult,
+  type WorkerTask,
+} from "./worker";
 
 type Seq = string | ArrayLike<number>;
 

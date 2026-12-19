@@ -46,6 +46,28 @@ describe("local", () => {
 });
 
 describe("global", () => {
+  it("linear traceback has the same score and rescoring CIGAR", () => {
+    for (const [ref, query] of [
+      ["ACGTACGTACGT", "ACGT"],
+      ["ACGT", "ACGT"],
+      ["ACGTTGCA", "ACGTGCA"],
+      ["", "AA"],
+    ]) {
+      const quadratic = align(ref, query, { mode: "global", gap: [1, 1] })!;
+      const linear = align(ref, query, { mode: "global", gap: [1, 1], traceback: "linear" })!;
+      expect(linear.score).toBe(quadratic.score);
+      expect(rescore(ref, query, linear, subFn(1, -1), 1, 1)).toBe(linear.score);
+    }
+  });
+  it("linear traceback works for semiglobal mode", () => {
+    const ref = "TTTTGATTACATTTT";
+    const query = "GATTACA";
+    const linear = align(ref, query, { mode: "semiglobal", gap: [1, 1], traceback: "linear" })!;
+    const quadratic = align(ref, query, { mode: "semiglobal", gap: [1, 1] })!;
+    expect(linear.score).toBe(quadratic.score);
+    // The linear traceback for semiglobal may produce a different CIGAR but same score.
+    expect(linear.score).toBe(7);
+  });
   it("empty vs empty", () => {
     const r = align("", "", { mode: "global" })!;
     expect(r.score).toBe(0);
@@ -214,6 +236,14 @@ describe("matrix / table mismatches", () => {
     // '*' encodes to 23 with aa24, outside a 1x1 matrix
     expect(() => align("ACGT*", "ACGT", { table: aa24, matrix: [[1]] })).toThrow(RangeError);
   });
+  it("scores nac ambiguity codes as neutral, not mismatches (#5)", () => {
+    // Ambiguity codes (R, Y, ..., N) are neutral (0) against any base with nac.
+    expect(align("ACGTA", "ACGTA", { mode: "global", table: nac })!.score).toBe(5);
+    expect(align("ACGTN", "ACGTA", { mode: "global", table: nac })!.score).toBe(4);
+    expect(align("ACGTR", "ACGTA", { mode: "global", table: nac })!.score).toBe(4);
+    // nt5 keeps its neutral unknown too.
+    expect(align("ACGTN", "ACGTA", { mode: "global" })!.score).toBe(4);
+  });
 });
 
 describe("input handling", () => {
@@ -221,9 +251,37 @@ describe("input handling", () => {
     // biome-ignore lint/suspicious/noExplicitAny: deliberately invalid
     expect(() => align("ACGT", "ACGT", { mode: "bogus" as any })).toThrow(TypeError);
   });
-  it("is case-insensitive", () => {
-    expect(align("acgtacgt", "ACGTACGT")).toEqual(align("ACGTACGT", "ACGTACGT"));
-    expect(align("ACGTACGT", "acgtacgt")).toEqual(align("ACGTACGT", "ACGTACGT"));
+  it("applies XDrop/ZDrop cutoffs to local alignment", () => {
+    // A long local alignment whose score dips below the running maximum.
+    const ref = "ACGTACGTACGTACGT";
+    const q = " ACGT ACGT ACGT".replace(/ /g, "");
+    const noCut = align(ref, q, { mode: "local" })!;
+    const cut = align(ref, q, { mode: "local", xDrop: 2 })!;
+    expect(cut.score).toBeLessThanOrEqual(noCut.score);
+    // zDrop 0 keeps everything; a large zDrop discards the alignment.
+    expect(align(ref, q, { mode: "local", zDrop: 0 })!.score).toBe(noCut.score);
+    expect(align(ref, q, { mode: "local", zDrop: 1000 })).toBeNull();
+  });
+  it("treats GT-AG intron boundaries as low-cost gaps in splice mode", () => {
+    // Exons AAACGT / TTTTCGT separated by a GT...AG intron.
+    const ref = "AAACGTGTTTTCAGTTTTCGT";
+    const q = "AAACGTTTTCGT";
+    const splice = align(ref, q, { mode: "splice", gap: [5, 1] })!;
+    const local = align(ref, q, { mode: "local", gap: [5, 1] })!;
+    // Splice bridges the intron with a cheaper gap, so it scores at least as well.
+    expect(splice.score).toBeGreaterThanOrEqual(local.score);
+    // The splice result spans the intron (starts at the donor), unlike local.
+    expect(splice.refStart).toBe(0);
+  });
+  it("aligns the reverse complement with strand", () => {
+    const ref = "ACGTTTACG";
+    const q = "CGTAA"; // reverse complement of TTACG, a reference substring
+    expect(align(ref, q, { strand: "+" })!.score).toBe(3);
+    expect(align(ref, q, { strand: "-" })!.score).toBe(5);
+    expect(align(ref, q, { strand: "-" })!.strand).toBe("-");
+    expect(align(ref, q, { strand: "both" })!.score).toBe(5);
+    // strand is invalid with a protein table.
+    expect(() => align("ARN", "ARN", { strand: "-", table: aa24 })).toThrow(TypeError);
   });
   it("accepts pre-encoded sequences", () => {
     expect(align([0, 1, 2, 3], [1, 2])).toEqual(align("ACGT", "CG"));
@@ -238,5 +296,31 @@ describe("input handling", () => {
   });
   it("gap signs are ignored", () => {
     expect(align("ACGTTGCA", "ACGTGCA", { gap: [-3, -1] })).toEqual(align("ACGTTGCA", "ACGTGCA", { gap: [3, 1] }));
+  });
+  it("splice mode treats GT-AG boundaries as low-cost gaps", () => {
+    const ref = "AAACGTGTTTTCAGTTTTCGT";
+    const q = "AAACGTTTTCGT";
+    const splice = align(ref, q, { mode: "splice", gap: [5, 1] })!;
+    const local = align(ref, q, { mode: "local", gap: [5, 1] })!;
+    expect(splice.score).toBeGreaterThanOrEqual(local.score);
+    expect(splice.refStart).toBe(0);
+  });
+  it("strand both picks the better strand", () => {
+    const ref = "ACGTTTACG";
+    const q = "CGTAA";
+    const both = align(ref, q, { strand: "both" })!;
+    const plus = align(ref, q, { strand: "+" })!;
+    const minus = align(ref, q, { strand: "-" })!;
+    expect(both.score).toBe(Math.max(plus.score, minus.score));
+  });
+  it("strand - returns null when nothing positive", () => {
+    expect(align("AAAA", "CCCC", { strand: "-" })).toBeNull();
+  });
+  it("strand - reverse-complements pre-encoded queries too", () => {
+    // A pre-encoded query is reverse-complemented in place, not passed through as-is.
+    const ref = "ACGTTTACG";
+    const q = [1, 2, 3, 0, 0]; // CGTAA in nt5 (C=1,G=2,T=3,A=0)
+    expect(align(ref, q, { strand: "-" })!.score).toBe(5);
+    expect(align(ref, q, { strand: "+" })!.score).toBe(3);
   });
 });

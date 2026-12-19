@@ -3,7 +3,8 @@
 // resolve and validate its options before the DP loop runs.
 
 import { type AlignMode, type AlignOptions, genScoreMatrix, type ScoreMatrix } from "./align";
-import { type AlphabetTable, alphabetSize, encode, nt5 } from "./alphabet";
+import { type AlphabetTable, aa24, alphabetSize, encode, nac, nt5 } from "./alphabet";
+import { BLOSUM62 } from "./matrices";
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
 export type Seq = string | ArrayLike<number>;
@@ -28,6 +29,7 @@ export interface ResolvedAlign {
   mode: AlignMode;
   isLocal: boolean;
   isSemi: boolean;
+  isSplice: boolean;
   scoreOnly: boolean;
 }
 
@@ -43,11 +45,21 @@ export function isPair(m: AlignOptions["matrix"]): m is readonly [number, number
   return m !== undefined && m.length === 2 && typeof m[0] === "number" && typeof m[1] === "number";
 }
 
-/** Resolve the substitution matrix: a pair expands to match/mismatch, else the given matrix or the default. */
+/**
+ * Resolve the substitution matrix: a pair expands to match/mismatch, else the
+ * given matrix or the default. With the `nac` table the ambiguity codes
+ * (R, Y, ..., N) score 0 against everything instead of full mismatches, so
+ * switching from `nt5` to `nac` never makes ambiguous bases score worse
+ * (CDCgov/bioseq-js#5). Partial-credit scoring is a separate concern (#6).
+ */
 export function resolveMatrix(matrix: AlignOptions["matrix"], table: AlphabetTable): ScoreMatrix {
-  return isPair(matrix)
-    ? genScoreMatrix(alphabetSize(table), matrix[0], matrix[1])
-    : (matrix ?? genScoreMatrix(alphabetSize(table), 1, -1));
+  if (isPair(matrix)) return genScoreMatrix(alphabetSize(table), matrix[0], matrix[1]);
+  if (matrix !== undefined) return matrix;
+  const n = alphabetSize(table);
+  const m = genScoreMatrix(n, 1, -1);
+  // nac ambiguity codes: neutral (0) against a different base, exact match still scores.
+  if (table === nac) for (let a = 0; a < 16; a++) for (let b = 0; b < n; b++) if (a !== b) m[a][b] = 0;
+  return m;
 }
 
 /** Widen a requested band to at least the length difference of the two sequences. */
@@ -84,20 +96,25 @@ export function checkCodes(s: ArrayLike<number>, n: number, what: string): void 
  */
 export function normalizeAlign(reference: Seq, query: Seq, options: AlignOptions = {}): ResolvedAlign {
   const mode = options.mode ?? "local";
-  if (mode !== "local" && mode !== "global" && mode !== "semiglobal") throw new TypeError(`Unknown mode: ${mode}`);
-  const table = options.table ?? nt5;
+  if (mode !== "local" && mode !== "global" && mode !== "semiglobal" && mode !== "splice")
+    throw new TypeError(`Unknown mode: ${mode}`);
+  // A preset sets table/matrix/gap together; explicit options win.
+  const preset = options.preset === "protein" ? { table: aa24, matrix: BLOSUM62, gap: [11, 1] as const } : {};
+  const table = options.table ?? preset.table ?? nt5;
+  const matrixOpt = options.matrix ?? preset.matrix;
+  const gapOpt = options.gap ?? preset.gap;
 
   const t = typeof reference === "string" ? encode(reference, table) : reference;
   const q = typeof query === "string" ? encode(query, table) : query;
   const tlen = t.length;
   const qlen = q.length;
 
-  const matrix = resolveMatrix(options.matrix, table);
+  const matrix = resolveMatrix(matrixOpt, table);
   const nsym = matrix.length;
   checkCodes(t, nsym, "Reference");
   checkCodes(q, nsym, "Query");
 
-  const [gapOpen, gapExtend] = absPair(options.gap);
+  const [gapOpen, gapExtend] = absPair(gapOpt);
 
   return {
     t,
@@ -110,8 +127,9 @@ export function normalizeAlign(reference: Seq, query: Seq, options: AlignOptions
     gapExtend,
     band: resolveBand(options.band, tlen, qlen),
     mode,
-    isLocal: mode === "local",
+    isLocal: mode === "local" || mode === "splice",
     isSemi: mode === "semiglobal",
+    isSplice: mode === "splice",
     scoreOnly: options.scoreOnly === true,
   };
 }
