@@ -75,7 +75,7 @@ writeFileSync(
   `[ALPHABET]\nalphabet = ACGT\n\n[MATRIX]\ncost = 2,-3,-3,-3,0,-3,2,-3,-3,0,-3,-3,2,-3,0,-3,-3,-3,2,0,0,0,0,0,1\n\n[PARAMETERS]\nopen_deletion = 5.\nextend_deletion = 2.\nopen_insertion = 5.\nextend_insertion = 2.\n`,
 );
 
-const skip = cawlignAvailable() ? false : true;
+const skip = !cawlignAvailable();
 
 describe("bealign vs cawlign", { skip }, () => {
   for (const n of [1000, 5000, 10000]) {
