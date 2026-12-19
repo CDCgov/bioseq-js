@@ -220,6 +220,9 @@ function alignmentStats(reference, query, aln) {
 // src/align.ts
 var NEG_INF = -(1 << 29);
 var MAX_TRACEBACK_CELLS = 2 ** 31;
+var scratchH = null;
+var scratchE = null;
+var scratchZ = null;
 function absPair(gap) {
   if (gap === void 0) return [1, 1];
   if (typeof gap === "number") return [0, Math.abs(gap)];
@@ -272,8 +275,14 @@ function alignWith(reference, query, options = {}) {
   if (w < lenDiff) w = lenDiff;
   const [gapo, gape] = absPair(options.gap);
   const gapoe = gapo + gape;
-  const H = new Int32Array(qlen + 1);
-  const E = new Int32Array(qlen + 1);
+  if (!scratchH || scratchH.length < qlen + 1) scratchH = new Int32Array(qlen + 1);
+  if (!scratchE || scratchE.length < qlen + 1) scratchE = new Int32Array(qlen + 1);
+  const H = scratchH;
+  const E = scratchE;
+  if (isLocal) {
+    H.fill(0, 0, qlen + 1);
+    E.fill(0, 0, qlen + 1);
+  }
   if (!isLocal) {
     H[0] = 0;
     E[0] = w >= 1 ? -(gapoe + gapoe) : NEG_INF;
@@ -288,7 +297,10 @@ function alignWith(reference, query, options = {}) {
       `Traceback matrix would need ${tlen * bw} cells; use the band option, scoreOnly, or shorter sequences.`
     );
   }
-  const z = scoreOnly ? new Uint8Array(0) : new Uint8Array(tlen * bw);
+  if (!scoreOnly) {
+    if (!scratchZ || scratchZ.length < tlen * bw) scratchZ = new Uint8Array(tlen * bw);
+  }
+  const z = scoreOnly ? new Uint8Array(0) : scratchZ;
   let max = 0;
   let endI = -1;
   let endJ = -1;
