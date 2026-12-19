@@ -104,7 +104,7 @@ interface Alignment extends AlignmentScore {
     /** Strand the query was aligned on; `"+"` by default, `"-"` for reverse complement. */
     strand?: "+" | "-";
 }
-type Seq$1 = string | ArrayLike<number>;
+type Seq$5 = string | ArrayLike<number>;
 /**
  * Build a square match/mismatch matrix. The last symbol code (the table's
  * ambiguous/unknown symbol, e.g. `N` in `nac`) scores 0 against everything,
@@ -123,10 +123,31 @@ declare function genIdentityMatrix(match?: number, mismatch?: number): (n: numbe
  *
  * Returns `null` for a local alignment when no positive-scoring alignment exists.
  */
-declare function alignWith(reference: Seq$1, query: Seq$1, options: AlignOptions & {
+declare function alignWith(reference: Seq$5, query: Seq$5, options: AlignOptions & {
     scoreOnly: true;
 }): AlignmentScore | null;
-declare function alignWith(reference: Seq$1, query: Seq$1, options?: AlignOptions): Alignment | null;
+declare function alignWith(reference: Seq$5, query: Seq$5, options?: AlignOptions): Alignment | null;
+
+/**
+ * Build a custom alphabet table from a string of symbols.
+ *
+ * The n-th character of `str` (in either case) is encoded as n; every other
+ * character is encoded as `defaultVal` (default 0). The returned table is a
+ * 256-entry lookup suitable for the `table` option of `align`.
+ *
+ * ```js
+ * const custom = createAlphabet("ACDEFGHIKLMNPQRSTVWY", 0);
+ * align(ref, query, { table: custom });
+ * ```
+ */
+declare function createAlphabet(str: string, defaultVal?: number): AlphabetTable;
+/**
+ * Return the number of distinct symbol codes a table can produce.
+ *
+ * Equivalent to `alphabetSize` but exported for convenience alongside
+ * `createAlphabet`.
+ */
+declare function alphabetSizeOf(table: AlphabetTable): number;
 
 /** bealign-specific options, merged into the shared options object. */
 interface BeAlignOptions extends AlignOptions {
@@ -178,6 +199,55 @@ declare function bealign(reference: string | ArrayLike<number>, query: string | 
     queryEnd: number;
 } | null;
 
+/** A sequence as given: a string, or already-encoded symbol codes. */
+type Seq$4 = string | ArrayLike<number>;
+/**
+ * A reusable aligner for one fixed sequence.
+ *
+ * The query profile — the substitution matrix precomputed against every
+ * position of the fixed sequence — is built once at construction, so each
+ * subsequent alignment skips that step. Everything else (encoding, band
+ * resolution, traceback) matches a single `alignWith` call exactly.
+ */
+interface Aligner {
+    /** Align one query against the fixed sequence. */
+    align(query: Seq$4, options?: AlignOptions): Alignment | null;
+    /** Align one query, score-only, against the fixed sequence. */
+    align(query: Seq$4, options: AlignOptions & {
+        scoreOnly: true;
+    }): AlignmentScore | null;
+    /** Align many queries against the fixed sequence, in order. */
+    alignMany(queries: readonly Seq$4[], options?: AlignOptions): Array<Alignment | null>;
+    /** The fixed sequence's length in encoded symbols. */
+    readonly length: number;
+}
+/** Options accepted by {@link createAligner}. */
+interface AlignerOptions extends AlignOptions {
+    /**
+     * Which side is fixed. `"reference"` (default) fixes the first sequence and
+     * aligns queries against it; `"query"` fixes the second sequence and aligns
+     * queries against it as the reference.
+     */
+    fixed?: "reference" | "query";
+}
+/**
+ * Create a reusable aligner with a fixed sequence.
+ *
+ * ```js
+ * const aligner = createAligner(genome, { mode: "semiglobal" });
+ * const results = aligner.alignMany(reads);
+ * ```
+ */
+declare function createAligner(fixed: Seq$4, options?: AlignerOptions): Aligner;
+/**
+ * Align many queries against one reference in a single call.
+ *
+ * Equivalent to `createAligner(reference, options).alignMany(queries)` but
+ * without keeping the aligner around. The query profile is built once and
+ * reused for every query.
+ */
+declare function alignMany(reference: Seq$4, queries: readonly Seq$4[], options?: AlignOptions): Array<Alignment | null>;
+
 /**
  * CIGAR operations, BAM-style: each element is `(length << 4) | op`.
  * Only M, I, D and S are produced by `align`.
@@ -221,6 +291,161 @@ interface AlignmentStats {
 /** Compute identity, mismatch and gap statistics plus an `=`/`X` CIGAR for an alignment. */
 declare function alignmentStats(reference: string, query: string, aln: CigarAlignment): AlignmentStats;
 
+/** A sequence as given: a string, or already-encoded symbol codes. */
+type Seq$3 = string | ArrayLike<number>;
+/** One exact k-mer match between query and reference. */
+interface Seed {
+    /** 0-based start position in the reference. */
+    refStart: number;
+    /** 0-based start position in the query. */
+    queryStart: number;
+    /** Length of the matched k-mer. */
+    length: number;
+}
+/** Options for the seeding pre-pass. */
+interface SeedOptions {
+    /** k-mer length. Default 8. */
+    k?: number;
+    /** Minimum number of seeds to keep before extending. Default 1. */
+    minSeeds?: number;
+    /** Maximum number of seeds to return. Default Infinity. */
+    maxSeeds?: number;
+    /** Only keep seeds whose reference position is within this distance of the diagonal. Default Infinity. */
+    diagonalBand?: number;
+}
+/**
+ * Find all exact k-mer matches between `query` and `reference`.
+ *
+ * Returns seeds in reference order. Each seed is a pair of 0-based start
+ * positions (one in the reference, one in the query) and the k-mer length.
+ */
+declare function seed(reference: Seq$3, query: Seq$3, options?: SeedOptions): Seed[];
+/**
+ * Align `query` against `reference` using k-mer seeding to narrow the search.
+ *
+ * The seeds are used to restrict the band around the diagonal; the actual
+ * alignment is still a full DP pass, but the band is much tighter when seeds
+ * are dense. Returns `null` when no seeds are found and `scoreOnly` is false.
+ */
+declare function alignSeeded(reference: Seq$3, query: Seq$3, options?: AlignOptions & SeedOptions & {
+    scoreOnly?: false;
+}): Alignment | null;
+declare function alignSeeded(reference: Seq$3, query: Seq$3, options: AlignOptions & SeedOptions & {
+    scoreOnly: true;
+}): AlignmentScore | null;
+
+/** A sequence as given: a string, or already-encoded symbol codes. */
+type Seq$2 = string | ArrayLike<number>;
+/** One alignment task sent to a worker. */
+interface WorkerTask {
+    id: number;
+    reference: Seq$2;
+    query: Seq$2;
+    options?: AlignOptions;
+}
+/** One alignment result returned from a worker. */
+interface WorkerResult {
+    id: number;
+    result: Alignment | AlignmentScore | null;
+}
+/**
+ * A pool of Web Workers that can run alignments in parallel.
+ *
+ * Each worker is a separate thread; the pool distributes tasks across them
+ * and collects results. The pool is created from a worker factory function
+ * so the caller controls how workers are spawned (useful for bundlers,
+ * SSR, and testing).
+ */
+interface WorkerPool {
+    /** Submit a task and get back a promise for its result. */
+    submit(task: WorkerTask): Promise<WorkerResult>;
+    /** Submit many tasks and get back promises for all results. */
+    submitAll(tasks: readonly WorkerTask[]): Promise<WorkerResult[]>;
+    /** Shut down all workers and free resources. */
+    terminate(): void;
+    /** Number of workers in the pool. */
+    readonly size: number;
+}
+/** Options for {@link createWorkerPool}. */
+interface WorkerPoolOptions {
+    /** Number of workers. Default 4. */
+    size?: number;
+    /**
+     * Factory that returns a worker-like object with `postMessage` and
+     * `onmessage`. The default factory uses `new Worker(...)` in a browser
+     * or `new WebWorkerWorker(...)` in Node with `worker_threads`.
+     */
+    factory?: () => WorkerLike;
+}
+/** A minimal worker-like interface. */
+interface WorkerLike {
+    postMessage(msg: unknown): void;
+    onmessage: ((ev: {
+        data: WorkerResult;
+    }) => void) | null;
+    terminate(): void;
+}
+/**
+ * Create a pool of Web Workers for parallel alignments.
+ *
+ * ```js
+ * const pool = createWorkerPool({ size: 4 });
+ * const results = await pool.submitAll(tasks);
+ * pool.terminate();
+ * ```
+ */
+declare function createWorkerPool(options?: WorkerPoolOptions): WorkerPool;
+/**
+ * Run a batch of alignments in parallel using a worker pool.
+ *
+ * Convenience wrapper around `createWorkerPool` + `submitAll`.
+ */
+declare function alignParallel(tasks: readonly WorkerTask[], options?: WorkerPoolOptions): Promise<WorkerResult[]>;
+
+/** A sequence as given: a string, or already-encoded symbol codes. */
+type Seq$1 = string | ArrayLike<number>;
+/**
+ * A WASM backend that can run the DP kernel.
+ *
+ * The stub implementation falls back to the pure-JS kernel. A real WASM
+ * backend would load a `.wasm` module and call into it; this stub exists so
+ * the API surface is stable and the rest of the codebase can depend on it
+ * without pulling in a WASM runtime.
+ */
+interface WasmBackend {
+    /** Align one query against a reference using the WASM kernel. */
+    align(reference: Seq$1, query: Seq$1, options?: AlignOptions): Alignment | null;
+    /** Align one query, score-only, using the WASM kernel. */
+    align(reference: Seq$1, query: Seq$1, options: AlignOptions & {
+        scoreOnly: true;
+    }): AlignmentScore | null;
+    /** Whether the backend is actually WASM-backed (false for the stub). */
+    readonly isWasm: boolean;
+}
+/** Options for {@link createWasmBackend}. */
+interface WasmBackendOptions {
+    /**
+     * URL or path to the WASM module. When omitted, the stub is used.
+     * A real implementation would fetch and instantiate this.
+     */
+    url?: string;
+    /** Whether to prefer SIMD. Default true. */
+    simd?: boolean;
+}
+/**
+ * Create a WASM backend for the DP kernel.
+ *
+ * The stub always falls back to the pure-JS kernel. A real implementation
+ * would load the WASM module and call into it.
+ */
+declare function createWasmBackend(options?: WasmBackendOptions): WasmBackend;
+/**
+ * Align using the WASM kernel when available, falling back to JS.
+ *
+ * Convenience wrapper around `createWasmBackend`.
+ */
+declare function alignWasm(reference: Seq$1, query: Seq$1, options?: AlignOptions & WasmBackendOptions): Alignment | AlignmentScore | null;
+
 declare const BLOSUM62: readonly (readonly number[])[];
 declare const BLOSUM80: readonly (readonly number[])[];
 declare const BLOSUM45: readonly (readonly number[])[];
@@ -254,5 +479,5 @@ declare function bsg_enc_seq(seq: string, table?: AlphabetTable): number[];
  */
 declare function gen_query_profile(seq: Seq, matrix: readonly [number, number] | ScoreMatrix, table?: AlphabetTable | number | null): number[][] | null;
 
-export { BLOSUM45, BLOSUM62, BLOSUM80, CIGAR_OPS, PAM250, aa24, aac, align, alignWith, alignmentStats, alphabetSize, bealign, bealignVariants, bsg_enc_seq, cigar2gaps, cigar2str, encode, genIdentityMatrix, genScoreMatrix, gen_query_profile, gen_score_matrix, makeAlphabetMap, makeIntArray, matrices, nac, nt5, reverseComplement, str2cigar };
-export type { AlignMode, AlignOptions, Alignment, AlignmentScore, AlignmentStats, AlphabetTable, BeAlignOptions, ScoreMatrix };
+export { BLOSUM45, BLOSUM62, BLOSUM80, CIGAR_OPS, PAM250, aa24, aac, align, alignMany, alignParallel, alignSeeded, alignWasm, alignWith, alignmentStats, alphabetSize, alphabetSizeOf, bealign, bealignVariants, bsg_enc_seq, cigar2gaps, cigar2str, createAligner, createAlphabet, createWasmBackend, createWorkerPool, encode, genIdentityMatrix, genScoreMatrix, gen_query_profile, gen_score_matrix, makeAlphabetMap, makeIntArray, matrices, nac, nt5, reverseComplement, seed, str2cigar };
+export type { AlignMode, AlignOptions, Aligner, AlignerOptions, Alignment, AlignmentScore, AlignmentStats, AlphabetTable, BeAlignOptions, ScoreMatrix, Seed, SeedOptions, WasmBackend, WasmBackendOptions, WorkerLike, WorkerPool, WorkerPoolOptions, WorkerResult, WorkerTask };

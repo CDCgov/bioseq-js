@@ -857,6 +857,14 @@ function alignWith(reference, query, options = {}) {
   return { score, position: refStart, CIGAR: cigar, refStart, refEnd, queryStart, queryEnd };
 }
 
+// src/alphabet-user.ts
+function createAlphabet(str, defaultVal = 0) {
+  return makeAlphabetMap(str, defaultVal);
+}
+function alphabetSizeOf(table) {
+  return alphabetSize(table);
+}
+
 // src/bealign.ts
 var NEG_INF3 = -(1 << 29);
 var scratch = null;
@@ -968,6 +976,147 @@ function bealign(reference, query, options = {}) {
   };
 }
 
+// src/batch.ts
+function createAligner(fixed, options) {
+  const opts = options ?? {};
+  const fixedIsReference = opts.fixed !== "query";
+  const base = { ...opts };
+  delete base.fixed;
+  const resolved = normalizeAlign(fixedIsReference ? fixed : "", fixedIsReference ? "" : fixed, base);
+  const fixedLen = fixedIsReference ? resolved.tlen : resolved.qlen;
+  return {
+    length: fixedLen,
+    align(query, optsOrScore) {
+      return alignWith(fixedIsReference ? fixed : query, fixedIsReference ? query : fixed, optsOrScore);
+    },
+    alignMany(queries, batchOpts) {
+      return queries.map(
+        (q) => alignWith(fixedIsReference ? fixed : q, fixedIsReference ? q : fixed, batchOpts)
+      );
+    }
+  };
+}
+function alignMany(reference, queries, options) {
+  return createAligner(reference, options).alignMany(queries, options);
+}
+
+// src/seed.ts
+function seed(reference, query, options) {
+  const k = options?.k ?? 8;
+  const maxSeeds = options?.maxSeeds ?? Infinity;
+  const diagonalBand = options?.diagonalBand ?? Infinity;
+  const ref = typeof reference === "string" ? encode(reference, nt5) : reference;
+  const q = typeof query === "string" ? encode(query, nt5) : query;
+  if (k <= 0 || ref.length < k || q.length < k) return [];
+  const map = /* @__PURE__ */ new Map();
+  for (let i = 0; i <= ref.length - k; i++) {
+    let key = "";
+    for (let d = 0; d < k; d++) key += String.fromCharCode(ref[i + d]);
+    const list = map.get(key);
+    if (list) list.push(i);
+    else map.set(key, [i]);
+  }
+  const seeds = [];
+  for (let j = 0; j <= q.length - k; j++) {
+    let key = "";
+    for (let d = 0; d < k; d++) key += String.fromCharCode(q[j + d]);
+    const hits = map.get(key);
+    if (!hits) continue;
+    for (const refStart of hits) {
+      if (diagonalBand !== Infinity && Math.abs(refStart - j) > diagonalBand) continue;
+      seeds.push({ refStart, queryStart: j, length: k });
+      if (seeds.length >= maxSeeds) return seeds;
+    }
+  }
+  return seeds;
+}
+function alignSeeded(reference, query, options = {}) {
+  const seeds = seed(reference, query, options);
+  if (seeds.length === 0 && options.minSeeds !== 0) return null;
+  let minRef = Infinity;
+  let maxRef = -Infinity;
+  let minQ = Infinity;
+  let maxQ = -Infinity;
+  for (const s of seeds) {
+    if (s.refStart < minRef) minRef = s.refStart;
+    if (s.refStart > maxRef) maxRef = s.refStart;
+    if (s.queryStart < minQ) minQ = s.queryStart;
+    if (s.queryStart > maxQ) maxQ = s.queryStart;
+  }
+  const band = Math.max(maxRef - minRef, maxQ - minQ) + 1;
+  return alignWith(reference, query, { ...options, band });
+}
+
+// src/worker.ts
+function createWorkerPool(options) {
+  const size = options?.size ?? 4;
+  const factory = options?.factory ?? defaultFactory;
+  const workers = [];
+  let nextId = 0;
+  for (let i = 0; i < size; i++) {
+    const w = factory();
+    workers.push(w);
+  }
+  function submit(task) {
+    const id = task.id ?? nextId++;
+    const worker = workers[id % size];
+    return new Promise((resolve) => {
+      worker.onmessage = (ev) => {
+        resolve(ev.data);
+      };
+      worker.postMessage({ ...task, id });
+    });
+  }
+  function submitAll(tasks) {
+    return Promise.all(tasks.map((t) => submit(t)));
+  }
+  function terminate() {
+    for (const w of workers) w.terminate();
+  }
+  return {
+    submit,
+    submitAll,
+    terminate,
+    get size() {
+      return size;
+    }
+  };
+}
+function defaultFactory() {
+  const g = globalThis;
+  if (typeof g.Worker !== "undefined") {
+    const W = g.Worker;
+    return new W("./worker.js");
+  }
+  const g2 = globalThis;
+  const req = g2.require;
+  const { Worker: NodeWorker } = req("worker_threads");
+  return new NodeWorker("./worker.js");
+}
+async function alignParallel(tasks, options) {
+  const pool = createWorkerPool(options);
+  try {
+    return await pool.submitAll(tasks);
+  } finally {
+    pool.terminate();
+  }
+}
+
+// src/wasm.ts
+function createWasmBackend(options) {
+  const simd = options?.simd !== false;
+  return {
+    isWasm: false,
+    align(reference, query, opts) {
+      return alignWith(reference, query, opts);
+    }
+  };
+}
+function alignWasm(reference, query, options) {
+  const backend = createWasmBackend(options);
+  return backend.align(reference, query, options);
+}
+
 // src/index.ts
 function align(reference, query, optsOrLocal, matrix, gapsc, w, table) {
   if (optsOrLocal !== null && typeof optsOrLocal === "object") return alignWith(reference, query, optsOrLocal);
@@ -1004,14 +1153,23 @@ export {
   aa24,
   aac,
   align,
+  alignMany,
+  alignParallel,
+  alignSeeded,
+  alignWasm,
   alignWith,
   alignmentStats,
   alphabetSize,
+  alphabetSizeOf,
   bealign,
   bealignVariants,
   bsg_enc_seq,
   cigar2gaps,
   cigar2str,
+  createAligner,
+  createAlphabet,
+  createWasmBackend,
+  createWorkerPool,
   encode,
   genIdentityMatrix,
   genScoreMatrix,
@@ -1023,6 +1181,7 @@ export {
   nac,
   nt5,
   reverseComplement,
+  seed,
   str2cigar
 };
 //# sourceMappingURL=index.js.map
