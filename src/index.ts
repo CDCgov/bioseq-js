@@ -41,6 +41,7 @@ export {
   cigar2str,
   str2cigar,
 } from "./cigar";
+export { type Seed, type SeedOptions, alignSeeded, seed } from "./seed";
 export { BLOSUM62, BLOSUM80, BLOSUM45, PAM250, matrices } from "./matrices";
 
 type Seq = string | ArrayLike<number>;
