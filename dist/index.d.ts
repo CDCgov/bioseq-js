@@ -149,6 +149,55 @@ declare function createAlphabet(str: string, defaultVal?: number): AlphabetTable
  */
 declare function alphabetSizeOf(table: AlphabetTable): number;
 
+/** A sequence as given: a string, or already-encoded symbol codes. */
+type Seq$4 = string | ArrayLike<number>;
+/**
+ * A reusable aligner for one fixed sequence.
+ *
+ * The query profile — the substitution matrix precomputed against every
+ * position of the fixed sequence — is built once at construction, so each
+ * subsequent alignment skips that step. Everything else (encoding, band
+ * resolution, traceback) matches a single `alignWith` call exactly.
+ */
+interface Aligner {
+    /** Align one query against the fixed sequence. */
+    align(query: Seq$4, options?: AlignOptions): Alignment | null;
+    /** Align one query, score-only, against the fixed sequence. */
+    align(query: Seq$4, options: AlignOptions & {
+        scoreOnly: true;
+    }): AlignmentScore | null;
+    /** Align many queries against the fixed sequence, in order. */
+    alignMany(queries: readonly Seq$4[], options?: AlignOptions): Array<Alignment | null>;
+    /** The fixed sequence's length in encoded symbols. */
+    readonly length: number;
+}
+/** Options accepted by {@link createAligner}. */
+interface AlignerOptions extends AlignOptions {
+    /**
+     * Which side is fixed. `"reference"` (default) fixes the first sequence and
+     * aligns queries against it; `"query"` fixes the second sequence and aligns
+     * queries against it as the reference.
+     */
+    fixed?: "reference" | "query";
+}
+/**
+ * Create a reusable aligner with a fixed sequence.
+ *
+ * ```js
+ * const aligner = createAligner(genome, { mode: "semiglobal" });
+ * const results = aligner.alignMany(reads);
+ * ```
+ */
+declare function createAligner(fixed: Seq$4, options?: AlignerOptions): Aligner;
+/**
+ * Align many queries against one reference in a single call.
+ *
+ * Equivalent to `createAligner(reference, options).alignMany(queries)` but
+ * without keeping the aligner around. The query profile is built once and
+ * reused for every query.
+ */
+declare function alignMany(reference: Seq$4, queries: readonly Seq$4[], options?: AlignOptions): Array<Alignment | null>;
+
 /** bealign-specific options, merged into the shared options object. */
 interface BeAlignOptions extends AlignOptions {
     /**
@@ -199,55 +248,6 @@ declare function bealign(reference: string | ArrayLike<number>, query: string | 
     queryEnd: number;
 } | null;
 
-/** A sequence as given: a string, or already-encoded symbol codes. */
-type Seq$4 = string | ArrayLike<number>;
-/**
- * A reusable aligner for one fixed sequence.
- *
- * The query profile — the substitution matrix precomputed against every
- * position of the fixed sequence — is built once at construction, so each
- * subsequent alignment skips that step. Everything else (encoding, band
- * resolution, traceback) matches a single `alignWith` call exactly.
- */
-interface Aligner {
-    /** Align one query against the fixed sequence. */
-    align(query: Seq$4, options?: AlignOptions): Alignment | null;
-    /** Align one query, score-only, against the fixed sequence. */
-    align(query: Seq$4, options: AlignOptions & {
-        scoreOnly: true;
-    }): AlignmentScore | null;
-    /** Align many queries against the fixed sequence, in order. */
-    alignMany(queries: readonly Seq$4[], options?: AlignOptions): Array<Alignment | null>;
-    /** The fixed sequence's length in encoded symbols. */
-    readonly length: number;
-}
-/** Options accepted by {@link createAligner}. */
-interface AlignerOptions extends AlignOptions {
-    /**
-     * Which side is fixed. `"reference"` (default) fixes the first sequence and
-     * aligns queries against it; `"query"` fixes the second sequence and aligns
-     * queries against it as the reference.
-     */
-    fixed?: "reference" | "query";
-}
-/**
- * Create a reusable aligner with a fixed sequence.
- *
- * ```js
- * const aligner = createAligner(genome, { mode: "semiglobal" });
- * const results = aligner.alignMany(reads);
- * ```
- */
-declare function createAligner(fixed: Seq$4, options?: AlignerOptions): Aligner;
-/**
- * Align many queries against one reference in a single call.
- *
- * Equivalent to `createAligner(reference, options).alignMany(queries)` but
- * without keeping the aligner around. The query profile is built once and
- * reused for every query.
- */
-declare function alignMany(reference: Seq$4, queries: readonly Seq$4[], options?: AlignOptions): Array<Alignment | null>;
-
 /**
  * CIGAR operations, BAM-style: each element is `(length << 4) | op`.
  * Only M, I, D and S are produced by `align`.
@@ -290,6 +290,13 @@ interface AlignmentStats {
 }
 /** Compute identity, mismatch and gap statistics plus an `=`/`X` CIGAR for an alignment. */
 declare function alignmentStats(reference: string, query: string, aln: CigarAlignment): AlignmentStats;
+
+declare const BLOSUM62: readonly (readonly number[])[];
+declare const BLOSUM80: readonly (readonly number[])[];
+declare const BLOSUM45: readonly (readonly number[])[];
+declare const PAM250: readonly (readonly number[])[];
+/** Lookup of every shipped substitution matrix by name. */
+declare const matrices: Record<string, readonly (readonly number[])[]>;
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
 type Seq$3 = string | ArrayLike<number>;
@@ -336,11 +343,55 @@ declare function alignSeeded(reference: Seq$3, query: Seq$3, options: AlignOptio
 
 /** A sequence as given: a string, or already-encoded symbol codes. */
 type Seq$2 = string | ArrayLike<number>;
+/**
+ * A WASM backend that can run the DP kernel.
+ *
+ * The stub implementation falls back to the pure-JS kernel. A real WASM
+ * backend would load a `.wasm` module and call into it; this stub exists so
+ * the API surface is stable and the rest of the codebase can depend on it
+ * without pulling in a WASM runtime.
+ */
+interface WasmBackend {
+    /** Align one query against a reference using the WASM kernel. */
+    align(reference: Seq$2, query: Seq$2, options?: AlignOptions): Alignment | null;
+    /** Align one query, score-only, using the WASM kernel. */
+    align(reference: Seq$2, query: Seq$2, options: AlignOptions & {
+        scoreOnly: true;
+    }): AlignmentScore | null;
+    /** Whether the backend is actually WASM-backed (false for the stub). */
+    readonly isWasm: boolean;
+}
+/** Options for {@link createWasmBackend}. */
+interface WasmBackendOptions {
+    /**
+     * URL or path to the WASM module. When omitted, the stub is used.
+     * A real implementation would fetch and instantiate this.
+     */
+    url?: string;
+    /** Whether to prefer SIMD. Default true. */
+    simd?: boolean;
+}
+/**
+ * Create a WASM backend for the DP kernel.
+ *
+ * The stub always falls back to the pure-JS kernel. A real implementation
+ * would load the WASM module and call into it.
+ */
+declare function createWasmBackend(options?: WasmBackendOptions): WasmBackend;
+/**
+ * Align using the WASM kernel when available, falling back to JS.
+ *
+ * Convenience wrapper around `createWasmBackend`.
+ */
+declare function alignWasm(reference: Seq$2, query: Seq$2, options?: AlignOptions & WasmBackendOptions): Alignment | AlignmentScore | null;
+
+/** A sequence as given: a string, or already-encoded symbol codes. */
+type Seq$1 = string | ArrayLike<number>;
 /** One alignment task sent to a worker. */
 interface WorkerTask {
     id: number;
-    reference: Seq$2;
-    query: Seq$2;
+    reference: Seq$1;
+    query: Seq$1;
     options?: AlignOptions;
 }
 /** One alignment result returned from a worker. */
@@ -401,57 +452,6 @@ declare function createWorkerPool(options?: WorkerPoolOptions): WorkerPool;
  * Convenience wrapper around `createWorkerPool` + `submitAll`.
  */
 declare function alignParallel(tasks: readonly WorkerTask[], options?: WorkerPoolOptions): Promise<WorkerResult[]>;
-
-/** A sequence as given: a string, or already-encoded symbol codes. */
-type Seq$1 = string | ArrayLike<number>;
-/**
- * A WASM backend that can run the DP kernel.
- *
- * The stub implementation falls back to the pure-JS kernel. A real WASM
- * backend would load a `.wasm` module and call into it; this stub exists so
- * the API surface is stable and the rest of the codebase can depend on it
- * without pulling in a WASM runtime.
- */
-interface WasmBackend {
-    /** Align one query against a reference using the WASM kernel. */
-    align(reference: Seq$1, query: Seq$1, options?: AlignOptions): Alignment | null;
-    /** Align one query, score-only, using the WASM kernel. */
-    align(reference: Seq$1, query: Seq$1, options: AlignOptions & {
-        scoreOnly: true;
-    }): AlignmentScore | null;
-    /** Whether the backend is actually WASM-backed (false for the stub). */
-    readonly isWasm: boolean;
-}
-/** Options for {@link createWasmBackend}. */
-interface WasmBackendOptions {
-    /**
-     * URL or path to the WASM module. When omitted, the stub is used.
-     * A real implementation would fetch and instantiate this.
-     */
-    url?: string;
-    /** Whether to prefer SIMD. Default true. */
-    simd?: boolean;
-}
-/**
- * Create a WASM backend for the DP kernel.
- *
- * The stub always falls back to the pure-JS kernel. A real implementation
- * would load the WASM module and call into it.
- */
-declare function createWasmBackend(options?: WasmBackendOptions): WasmBackend;
-/**
- * Align using the WASM kernel when available, falling back to JS.
- *
- * Convenience wrapper around `createWasmBackend`.
- */
-declare function alignWasm(reference: Seq$1, query: Seq$1, options?: AlignOptions & WasmBackendOptions): Alignment | AlignmentScore | null;
-
-declare const BLOSUM62: readonly (readonly number[])[];
-declare const BLOSUM80: readonly (readonly number[])[];
-declare const BLOSUM45: readonly (readonly number[])[];
-declare const PAM250: readonly (readonly number[])[];
-/** Lookup of every shipped substitution matrix by name. */
-declare const matrices: Record<string, readonly (readonly number[])[]>;
 
 type Seq = string | ArrayLike<number>;
 /**

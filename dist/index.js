@@ -196,8 +196,8 @@ function linearTraceback(t, q, opts) {
   pf.fill(NEG_INF);
   pm[offFor(0, 0)] = 0;
   let finalState = 0;
-  let finalJ = qlen;
-  let finalI = tlen;
+  const _finalJ = qlen;
+  const _finalI = tlen;
   for (let i2 = 0; i2 <= tlen; i2++) {
     const cm = new Int32Array(width);
     const ce = new Int32Array(width);
@@ -225,30 +225,30 @@ function linearTraceback(t, q, opts) {
       }
       const po = offFor(i2 - 1, j2 - 1);
       let best2 = pm[po];
-      let pred = 0;
+      let _pred = 0;
       if (pe[po] > best2) {
         best2 = pe[po];
-        pred = 1;
+        _pred = 1;
       }
       if (pf[po] > best2) {
         best2 = pf[po];
-        pred = 2;
+        _pred = 2;
       }
       cm[offset] = best2 + matrix[t[i2 - 1]][q[j2 - 1]];
       const eo = offFor(i2 - 1, j2);
       best2 = pm[eo] - gapoe;
-      pred = 0;
+      _pred = 0;
       if (pe[eo] - gapExtend > best2) {
         best2 = pe[eo] - gapExtend;
-        pred = 1;
+        _pred = 1;
       }
       ce[offset] = best2;
       const fo = offFor(i2, j2 - 1);
       best2 = pm[fo] - gapoe;
-      pred = 0;
+      _pred = 0;
       if (pf[fo] - gapExtend > best2) {
         best2 = pf[fo] - gapExtend;
-        pred = 2;
+        _pred = 2;
       }
       cf[offset] = best2;
       const tcode = i2 * width + offset;
@@ -865,6 +865,34 @@ function alphabetSizeOf(table) {
   return alphabetSize(table);
 }
 
+// src/batch.ts
+function createAligner(fixed, options) {
+  const opts = options ?? {};
+  const fixedIsReference = opts.fixed !== "query";
+  const base = { ...opts };
+  delete base.fixed;
+  const resolved = normalizeAlign(fixedIsReference ? fixed : "", fixedIsReference ? "" : fixed, base);
+  const fixedLen = fixedIsReference ? resolved.tlen : resolved.qlen;
+  return {
+    length: fixedLen,
+    align(query, optsOrScore) {
+      return alignWith(
+        fixedIsReference ? fixed : query,
+        fixedIsReference ? query : fixed,
+        optsOrScore
+      );
+    },
+    alignMany(queries, batchOpts) {
+      return queries.map(
+        (q) => alignWith(fixedIsReference ? fixed : q, fixedIsReference ? q : fixed, batchOpts)
+      );
+    }
+  };
+}
+function alignMany(reference, queries, options) {
+  return createAligner(reference, options).alignMany(queries, options);
+}
+
 // src/bealign.ts
 var NEG_INF3 = -(1 << 29);
 var scratch = null;
@@ -976,30 +1004,6 @@ function bealign(reference, query, options = {}) {
   };
 }
 
-// src/batch.ts
-function createAligner(fixed, options) {
-  const opts = options ?? {};
-  const fixedIsReference = opts.fixed !== "query";
-  const base = { ...opts };
-  delete base.fixed;
-  const resolved = normalizeAlign(fixedIsReference ? fixed : "", fixedIsReference ? "" : fixed, base);
-  const fixedLen = fixedIsReference ? resolved.tlen : resolved.qlen;
-  return {
-    length: fixedLen,
-    align(query, optsOrScore) {
-      return alignWith(fixedIsReference ? fixed : query, fixedIsReference ? query : fixed, optsOrScore);
-    },
-    alignMany(queries, batchOpts) {
-      return queries.map(
-        (q) => alignWith(fixedIsReference ? fixed : q, fixedIsReference ? q : fixed, batchOpts)
-      );
-    }
-  };
-}
-function alignMany(reference, queries, options) {
-  return createAligner(reference, options).alignMany(queries, options);
-}
-
 // src/seed.ts
 function seed(reference, query, options) {
   const k = options?.k ?? 8;
@@ -1045,6 +1049,21 @@ function alignSeeded(reference, query, options = {}) {
   }
   const band = Math.max(maxRef - minRef, maxQ - minQ) + 1;
   return alignWith(reference, query, { ...options, band });
+}
+
+// src/wasm.ts
+function createWasmBackend(options) {
+  const _simd = options?.simd !== false;
+  return {
+    isWasm: false,
+    align(reference, query, opts) {
+      return alignWith(reference, query, opts);
+    }
+  };
+}
+function alignWasm(reference, query, options) {
+  const backend = createWasmBackend(options);
+  return backend.align(reference, query, options);
 }
 
 // src/worker.ts
@@ -1100,21 +1119,6 @@ async function alignParallel(tasks, options) {
   } finally {
     pool.terminate();
   }
-}
-
-// src/wasm.ts
-function createWasmBackend(options) {
-  const simd = options?.simd !== false;
-  return {
-    isWasm: false,
-    align(reference, query, opts) {
-      return alignWith(reference, query, opts);
-    }
-  };
-}
-function alignWasm(reference, query, options) {
-  const backend = createWasmBackend(options);
-  return backend.align(reference, query, options);
 }
 
 // src/index.ts
