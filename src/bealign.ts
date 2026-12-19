@@ -17,8 +17,9 @@
 // - Output is in reference coordinates with insertions retained (cawlign's `pairwise`
 //   semantics); pass `fixed: true` to drop insertions (`refmap` semantics).
 
-import { type Alignment, type AlignOptions, genScoreMatrix, type ScoreMatrix } from "./align";
-import { type AlphabetTable, alphabetSize, encode, nt5 } from "./alphabet";
+import { type Alignment, type AlignOptions, type ScoreMatrix } from "./align";
+import { cigarPush } from "./cigar";
+import { normalizeAlign } from "./normalize";
 
 // Sentinel for out-of-band predecessors, so a path cannot teleport into the band.
 const NEG_INF = -(1 << 29);
@@ -78,20 +79,8 @@ export function bealign(
     throw new TypeError(`bealign supports modes local and global, got ${mode}`);
   const isLocal = mode === "local";
   const scoreOnly = options.scoreOnly === true;
-  const table: AlphabetTable = options.table ?? nt5;
 
-  const t = typeof reference === "string" ? encode(reference, table) : reference;
-  const q = typeof query === "string" ? encode(query, table) : query;
-  const tlen = t.length;
-  const qlen = q.length;
-
-  const matrix: ScoreMatrix =
-    options.matrix === undefined || (options.matrix.length === 2 && typeof options.matrix[0] === "number")
-      ? genScoreMatrix(alphabetSize(table), 1, -1)
-      : (options.matrix as ScoreMatrix);
-  const nsym = matrix.length;
-  for (let i = 0; i < tlen; i++) if (t[i] >= nsym) throw new RangeError("Reference symbol outside score matrix");
-  for (let i = 0; i < qlen; i++) if (q[i] >= nsym) throw new RangeError("Query symbol outside score matrix");
+  const { t, q, tlen, qlen, matrix, nsym, band: w } = normalizeAlign(reference, query, options);
 
   // bealign's default penalties, derived from the matrix range (Aligner.__init__).
   let minScore = 0;
@@ -115,16 +104,6 @@ export function bealign(
         ? 0
         : Math.abs(options.gap[1]);
   const miscall = options.miscall ?? 3 * scoreWeight;
-
-  // Band width: only cells within this distance of the main diagonal are computed.
-  // Automatically widened to at least |reference.length - query.length|, as in `align`.
-  const lenDiff = tlen > qlen ? tlen - qlen : qlen - tlen;
-  const w =
-    options.band == null || options.band < 0
-      ? tlen + qlen
-      : Math.floor(options.band) < lenDiff
-        ? lenDiff
-        : Math.floor(options.band);
 
   // DP with affine gap matrices, plus homopolymer detection for the miscall penalty.
   // H[i][j] score, D[i][j] best score ending in a deletion run, I[i][j] insertion run.
@@ -206,11 +185,7 @@ export function bealign(
 
   // Traceback from the end cell (global) or best cell (local).
   const cigar: number[] = [];
-  const push = (op: number, len: number): void => {
-    const last = cigar.length - 1;
-    if (last < 0 || op !== (cigar[last] & 0xf)) cigar.push((len << 4) | op);
-    else cigar[last] += len << 4;
-  };
+  const push = (op: number, len: number): void => cigarPush(cigar, op, len);
   let i = isLocal ? bestI : tlen - 1;
   let j = isLocal ? bestJ : qlen - 1;
   while (i >= 0 && j >= 0) {

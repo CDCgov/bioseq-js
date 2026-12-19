@@ -1,5 +1,6 @@
-import { type AlphabetTable, alphabetSize, encode, nt5 } from "./alphabet";
-import { CIGAR_DEL, CIGAR_INS, CIGAR_MATCH, CIGAR_SOFT_CLIP } from "./cigar";
+import { type AlphabetTable } from "./alphabet";
+import { cigarPush, CIGAR_DEL, CIGAR_INS, CIGAR_MATCH, CIGAR_SOFT_CLIP } from "./cigar";
+import { grow, normalizeAlign } from "./normalize";
 
 /**
  * - `local`: Smith-Waterman. Best-scoring substrings of both sequences; unaligned query ends are soft-clipped.
@@ -61,16 +62,6 @@ let scratchH: Int32Array | null = null;
 let scratchE: Int32Array | null = null;
 let scratchZ: Uint8Array | null = null;
 
-function absPair(gap: AlignOptions["gap"]): [number, number] {
-  if (gap === undefined) return [1, 1];
-  if (typeof gap === "number") return [0, Math.abs(gap)];
-  return [Math.abs(gap[0]), Math.abs(gap[1])];
-}
-
-function isPair(m: AlignOptions["matrix"]): m is readonly [number, number] {
-  return m !== undefined && m.length === 2 && typeof m[0] === "number" && typeof m[1] === "number";
-}
-
 /** Build a square match/mismatch matrix; the last symbol (ambiguous/unknown) scores 0 against everything. */
 export function genScoreMatrix(n: number, match: number, mismatch: number): number[][] {
   const b = mismatch > 0 ? -mismatch : mismatch;
@@ -80,17 +71,6 @@ export function genScoreMatrix(n: number, match: number, mismatch: number): numb
     for (let j = 0; j < n; j++) m[i][j] = i === n - 1 || j === n - 1 ? 0 : i === j ? match : b;
   }
   return m;
-}
-
-function checkCodes(s: ArrayLike<number>, n: number, what: string): void {
-  for (let i = 0; i < s.length; i++) {
-    if (!(s[i] >= 0 && s[i] < n)) {
-      throw new RangeError(
-        `${what} position ${i} encodes to symbol ${s[i]}, outside the ${n}x${n} score matrix. ` +
-          "Check that the encoding table matches the matrix (e.g. use aa24 with BLOSUM62).",
-      );
-    }
-  }
 }
 
 /**
@@ -105,43 +85,36 @@ export function alignWith(
 ): AlignmentScore | null;
 export function alignWith(reference: Seq, query: Seq, options?: AlignOptions): Alignment | null;
 export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}): Alignment | AlignmentScore | null {
-  const mode = options.mode ?? "local";
-  if (mode !== "local" && mode !== "global" && mode !== "semiglobal") throw new TypeError(`Unknown mode: ${mode}`);
-  const isLocal = mode === "local";
-  const isSemi = mode === "semiglobal";
-  const table = options.table ?? nt5;
-  const scoreOnly = options.scoreOnly === true;
-
-  const t = typeof reference === "string" ? encode(reference, table) : reference;
-  const q = typeof query === "string" ? encode(query, table) : query;
-  const tlen = t.length;
-  const qlen = q.length;
+  const {
+    t,
+    q,
+    tlen,
+    qlen,
+    matrix,
+    nsym,
+    band,
+    isLocal,
+    isSemi,
+    scoreOnly,
+    gapOpen: gapo,
+    gapExtend: gape,
+  } = normalizeAlign(reference, query, options);
 
   // Substitution matrix -> query profile qp[a * qlen + j] = S(a, q[j])
-  const matrix = isPair(options.matrix)
-    ? genScoreMatrix(alphabetSize(table), options.matrix[0], options.matrix[1])
-    : (options.matrix ?? genScoreMatrix(alphabetSize(table), 1, -1));
-  const nsym = matrix.length;
-  checkCodes(t, nsym, "Reference");
-  checkCodes(q, nsym, "Query");
   const qp = new Int32Array(nsym * qlen);
   for (let a = 0; a < nsym; a++) {
     const row = matrix[a];
     for (let j = 0; j < qlen; j++) qp[a * qlen + j] = row[q[j]];
   }
 
-  // Band width
-  const maxLen = qlen > tlen ? qlen : tlen;
-  let w = options.band == null || options.band < 0 || isSemi ? maxLen : Math.floor(options.band);
-  const lenDiff = tlen > qlen ? tlen - qlen : qlen - tlen;
-  if (w < lenDiff) w = lenDiff;
+  // Band width (semiglobal ignores the band).
+  const w = isSemi ? Math.max(tlen, qlen) : band;
 
-  const [gapo, gape] = absPair(options.gap);
   const gapoe = gapo + gape;
 
   // H[j] / E[j] hold the previous row's H and the current row's E; see README "Theory".
-  if (!scratchH || scratchH.length < qlen + 1) scratchH = new Int32Array(qlen + 1);
-  if (!scratchE || scratchE.length < qlen + 1) scratchE = new Int32Array(qlen + 1);
+  scratchH = grow(scratchH, qlen + 1, (n) => new Int32Array(n));
+  scratchE = grow(scratchE, qlen + 1, (n) => new Int32Array(n));
   const H = scratchH;
   const E = scratchE;
   if (isLocal) {
@@ -167,10 +140,8 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
       `Traceback matrix would need ${tlen * bw} cells; use the band option, scoreOnly, or shorter sequences.`,
     );
   }
-  if (!scoreOnly) {
-    if (!scratchZ || scratchZ.length < tlen * bw) scratchZ = new Uint8Array(tlen * bw);
-  }
-  const z = scoreOnly ? new Uint8Array(0) : scratchZ;
+  if (!scoreOnly) scratchZ = grow(scratchZ, tlen * bw, (n) => new Uint8Array(n));
+  const z: Uint8Array = scoreOnly ? new Uint8Array(0) : (scratchZ as Uint8Array);
 
   let max = 0;
   let endI = -1;
@@ -262,11 +233,7 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
 
   // Traceback
   const cigar: number[] = [];
-  const push = (op: number, len: number): void => {
-    const last = cigar.length - 1;
-    if (last < 0 || op !== (cigar[last] & 0xf)) cigar.push((len << 4) | op);
-    else cigar[last] += len << 4;
-  };
+  const push = (op: number, len: number): void => cigarPush(cigar, op, len);
   let i: number;
   let k: number;
   if (isLocal) {
