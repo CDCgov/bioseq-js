@@ -30,8 +30,10 @@ declare function reverseComplement(seq: string): string;
  * - `global`: Needleman-Wunsch. Both sequences aligned end to end.
  * - `semiglobal`: the whole query is aligned to its best-matching region of the reference
  *   (free end gaps on the reference only). Typical for mapping a read, gene or primer onto a genome.
+ * - `splice`: like `local`, but canonical GT-AG intron boundaries in the reference are
+ *   treated as special low-cost gaps, for aligning transcripts/reads across splice sites.
  */
-type AlignMode = "local" | "global" | "semiglobal";
+type AlignMode = "local" | "global" | "semiglobal" | "splice";
 /** A square substitution matrix indexed by symbol code. */
 type ScoreMatrix = readonly (readonly number[])[];
 interface AlignOptions {
@@ -54,6 +56,37 @@ interface AlignOptions {
     table?: AlphabetTable;
     /** Skip the traceback: returns only score and end coordinates, in O(query) memory. */
     scoreOnly?: boolean;
+    /**
+     * XDrop: stop extending a local alignment once its score falls this far
+     * below the running maximum. Standard BLAST-style cutoff; only applies to
+     * `mode: "local"`. Default: no cutoff.
+     */
+    xDrop?: number;
+    /**
+     * ZDrop: like `xDrop`, but measured from the alignment's start score rather
+     * than the running maximum. Only applies to `mode: "local"`. Default: no cutoff.
+     */
+    zDrop?: number;
+    /**
+     * Align the query against both strands: `"+"` (default) aligns the query as
+     * given, `"-"` aligns its reverse complement, and `"both"` aligns both and
+     * returns the better result with a `strand` field. Only valid with a
+     * nucleotide table (`nt5`/`nac`); errors with a protein table.
+     */
+    strand?: "+" | "-" | "both";
+    /**
+     * A named preset that sets `table`, `matrix` and `gap` together. Explicit
+     * options override the preset. `"protein"` is BLASTP defaults: `aa24` +
+     * `BLOSUM62` + gap `[11, 1]`.
+     */
+    preset?: "protein";
+    /**
+     * Traceback strategy. `"quadratic"` (default) stores one byte per cell.
+     * `"linear"` uses Hirschberg divide-and-conquer for O(n + m) memory at
+     * roughly 2x the compute, for genome-length alignments. Only applies to
+     * `global` and `semiglobal`.
+     */
+    traceback?: "quadratic" | "linear";
 }
 /** Coordinates are 0-based, end-exclusive. */
 interface AlignmentScore {
@@ -68,10 +101,23 @@ interface Alignment extends AlignmentScore {
     CIGAR: number[];
     refStart: number;
     queryStart: number;
+    /** Strand the query was aligned on; `"+"` by default, `"-"` for reverse complement. */
+    strand?: "+" | "-";
 }
 type Seq$1 = string | ArrayLike<number>;
-/** Build a square match/mismatch matrix; the last symbol (ambiguous/unknown) scores 0 against everything. */
+/**
+ * Build a square match/mismatch matrix. The last symbol code (the table's
+ * ambiguous/unknown symbol, e.g. `N` in `nac`) scores 0 against everything,
+ * including itself, so ambiguity codes are neutral rather than mismatches.
+ */
 declare function genScoreMatrix(n: number, match: number, mismatch: number): number[][];
+/**
+ * Identity (exact-match) scoring: a match scores `match` (default 1) and any
+ * mismatch scores `mismatch` (default 0), so only symbol identity counts and
+ * substitutions are free. Useful for diagonal/exact-match alignment and for
+ * comparing encoded streams without hand-building a matrix.
+ */
+declare function genIdentityMatrix(match?: number, mismatch?: number): (n: number) => number[][];
 /**
  * Pairwise alignment with affine gap penalties.
  *
@@ -103,6 +149,19 @@ interface BeAlignOptions extends AlignOptions {
      */
     output?: "pairwise" | "refmap";
 }
+/**
+ * Named bealign variants that set `output` and/or penalty defaults in one step.
+ * - `pairwise`: cawlign `pairwise` semantics (default), insertions retained.
+ * - `refmap`: cawlign `refmap` semantics, insertions dropped from the output.
+ */
+declare const bealignVariants: {
+    pairwise: {
+        readonly output: "pairwise";
+    };
+    refmap: {
+        readonly output: "refmap";
+    };
+};
 /**
  * Align `query` to `reference` with bealign's algorithm: affine gaps plus a
  * homopolymer (miscall) penalty, local by default.
@@ -163,6 +222,11 @@ interface AlignmentStats {
 declare function alignmentStats(reference: string, query: string, aln: CigarAlignment): AlignmentStats;
 
 declare const BLOSUM62: readonly (readonly number[])[];
+declare const BLOSUM80: readonly (readonly number[])[];
+declare const BLOSUM45: readonly (readonly number[])[];
+declare const PAM250: readonly (readonly number[])[];
+/** Lookup of every shipped substitution matrix by name. */
+declare const matrices: Record<string, readonly (readonly number[])[]>;
 
 type Seq = string | ArrayLike<number>;
 /**
@@ -190,5 +254,5 @@ declare function bsg_enc_seq(seq: string, table?: AlphabetTable): number[];
  */
 declare function gen_query_profile(seq: Seq, matrix: readonly [number, number] | ScoreMatrix, table?: AlphabetTable | number | null): number[][] | null;
 
-export { BLOSUM62, CIGAR_OPS, aa24, aac, align, alignWith, alignmentStats, alphabetSize, bealign, bsg_enc_seq, cigar2gaps, cigar2str, encode, genScoreMatrix, gen_query_profile, gen_score_matrix, makeAlphabetMap, makeIntArray, nac, nt5, reverseComplement, str2cigar };
+export { BLOSUM45, BLOSUM62, BLOSUM80, CIGAR_OPS, PAM250, aa24, aac, align, alignWith, alignmentStats, alphabetSize, bealign, bealignVariants, bsg_enc_seq, cigar2gaps, cigar2str, encode, genIdentityMatrix, genScoreMatrix, gen_query_profile, gen_score_matrix, makeAlphabetMap, makeIntArray, matrices, nac, nt5, reverseComplement, str2cigar };
 export type { AlignMode, AlignOptions, Alignment, AlignmentScore, AlignmentStats, AlphabetTable, BeAlignOptions, ScoreMatrix };

@@ -1,5 +1,6 @@
 import { type AlphabetTable, nac, nt5, reverseComplement } from "./alphabet";
 import { CIGAR_DEL, CIGAR_INS, CIGAR_MATCH, CIGAR_SOFT_CLIP, cigarPush } from "./cigar";
+import { linearTraceback } from "./linear";
 import { grow, normalizeAlign } from "./normalize";
 
 /**
@@ -59,6 +60,13 @@ export interface AlignOptions {
    * `BLOSUM62` + gap `[11, 1]`.
    */
   preset?: "protein";
+  /**
+   * Traceback strategy. `"quadratic"` (default) stores one byte per cell.
+   * `"linear"` uses Hirschberg divide-and-conquer for O(n + m) memory at
+   * roughly 2x the compute, for genome-length alignments. Only applies to
+   * `global` and `semiglobal`.
+   */
+  traceback?: "quadratic" | "linear";
 }
 
 /** Coordinates are 0-based, end-exclusive. */
@@ -84,6 +92,7 @@ type Seq = string | ArrayLike<number>;
 // Large enough to never win a max(), small enough that subtracting gap penalties can't overflow int32.
 const NEG_INF = -(1 << 29);
 const MAX_TRACEBACK_CELLS = 2 ** 31;
+const AUTO_LINEAR_TRACEBACK_CELLS = 16 * 1024 * 1024;
 
 // Scratch buffers reused across calls (grown on demand) to avoid re-allocating per alignment.
 let scratchH: Int32Array | null = null;
@@ -194,13 +203,17 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
 
   // Traceback: one byte per in-band cell.
   const bw = qlen < 2 * w + 1 ? qlen : 2 * w + 1;
-  if (!scoreOnly && tlen * bw > MAX_TRACEBACK_CELLS) {
+  const linear =
+    !isLocal &&
+    (options.traceback === "linear" ||
+      (options.traceback === undefined && tlen * bw > AUTO_LINEAR_TRACEBACK_CELLS));
+  if (!scoreOnly && !linear && tlen * bw > MAX_TRACEBACK_CELLS) {
     throw new RangeError(
       `Traceback matrix would need ${tlen * bw} cells; use the band option, scoreOnly, or shorter sequences.`,
     );
   }
-  if (!scoreOnly) scratchZ = grow(scratchZ, tlen * bw, (n) => new Uint8Array(n));
-  const z: Uint8Array = scoreOnly ? new Uint8Array(0) : (scratchZ as Uint8Array);
+  if (!scoreOnly && !linear) scratchZ = grow(scratchZ, tlen * bw, (n) => new Uint8Array(n));
+  const z: Uint8Array = scoreOnly || linear ? new Uint8Array(0) : (scratchZ as Uint8Array);
 
   let max = 0;
   let endI = -1;
@@ -306,6 +319,29 @@ export function alignWith(reference: Seq, query: Seq, options: AlignOptions = {}
     queryEnd = qlen;
   }
   if (scoreOnly) return { score, refEnd, queryEnd };
+
+  // Linear-space traceback (Hirschberg divide-and-conquer) for global/semiglobal.
+  if (linear) {
+    const cigar = linearTraceback(t, q, {
+      matrix,
+      gapOpen: gapo,
+      gapExtend: gape,
+      tlen,
+      qlen,
+      semiglobal: isSemi,
+    });
+    let refStart = 0;
+    if (isSemi) {
+      let consumedReference = 0;
+      for (const packed of cigar) {
+        const op = packed & 15;
+        const len = packed >> 4;
+        if (op === CIGAR_MATCH || op === CIGAR_DEL) consumedReference += len;
+      }
+      refStart = refEnd - consumedReference;
+    }
+    return { score, position: refStart, CIGAR: cigar, refStart, refEnd, queryStart: 0, queryEnd };
+  }
 
   // Traceback
   const cigar: number[] = [];

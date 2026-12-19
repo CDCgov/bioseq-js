@@ -46,6 +46,19 @@ describe("local", () => {
 });
 
 describe("global", () => {
+  it("linear traceback has the same score and rescoring CIGAR", () => {
+    for (const [ref, query] of [
+      ["ACGTACGTACGT", "ACGT"],
+      ["ACGT", "ACGT"],
+      ["ACGTTGCA", "ACGTGCA"],
+      ["", "AA"],
+    ]) {
+      const quadratic = align(ref, query, { mode: "global", gap: [1, 1] })!;
+      const linear = align(ref, query, { mode: "global", gap: [1, 1], traceback: "linear" })!;
+      expect(linear.score).toBe(quadratic.score);
+      expect(rescore(ref, query, linear, subFn(1, -1), 1, 1)).toBe(linear.score);
+    }
+  });
   it("empty vs empty", () => {
     const r = align("", "", { mode: "global" })!;
     expect(r.score).toBe(0);

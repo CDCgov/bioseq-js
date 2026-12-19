@@ -95,6 +95,7 @@ align(reference, query, { mode, matrix, gap, band, table, scoreOnly });
 | `band`      | unbanded    | Band width: only cells within this distance of the main diagonal are computed. Automatically widened to at least the length difference of the two sequences. Ignored for `semiglobal`. |
 | `table`     | `nt5`       | Encoding table mapping characters to symbol codes. Must match `matrix` (use `aa24` with `BLOSUM62`). |
 | `scoreOnly` | `false`     | Skip the traceback and return only `score`, `refEnd` and `queryEnd`, using O(query) memory. |
+| `traceback` | `"quadratic"` | `"linear"` uses bounded-memory affine traceback for large global alignments. |
 
 The legacy positional signature from 0.1.x still works:
 `align(reference, query, is_local, matrix, gapsc, w, table)`.
